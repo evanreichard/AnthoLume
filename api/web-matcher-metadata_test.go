@@ -85,11 +85,16 @@ func TestMatcherDoesNotSaveISBNWithoutVerifiedEdition(t *testing.T) {
 	f := newWebFixture(t)
 	registerMatcherReader(t, f)
 	f.exec(`INSERT INTO documents(id,title) VALUES ('book','Original')`)
-	f.api.metadataCatalogs[Openlibrary] = matcherEngineCatalog{resolve: func(_ context.Context, work, _, _ string) (metadata.LookupMatch, error) {
-		return metadata.LookupMatch{ID: work, Title: "Catalog Title", ISBN10: new("0306406152")}, nil
+	f.api.metadataCatalogs[Openlibrary] = matcherEngineCatalog{resolve: func(_ context.Context, work, edition, _ string) (metadata.LookupMatch, error) {
+		match := metadata.LookupMatch{ID: work, Title: "Catalog Title", ISBN10: new("0306406152")}
+		if edition == "OL2M" {
+			match.EditionID = &edition
+		}
+		return match, nil
 	}}
 	path := linkedBookPath + "/matches/openlibrary"
 	assertProblem(t, f.call("PUT", path, `{"work_id":"OL1W","metadata_mode":"replace_fields","edition_id":"OL1M"}`, nil), 400, "invalid_request")
+	assertProblem(t, f.call("PUT", path, `{"work_id":"OL1W","metadata_mode":"replace_fields","edition_id":"OL2M","isbn":"0765391198"}`, nil), 400, "invalid_request")
 	require.Zero(t, f.count("document_identifiers"))
 	book := decodeWeb[Document](t, f.call("GET", linkedBookPath, nil, nil))
 	require.Equal(t, new("Original"), book.Title)

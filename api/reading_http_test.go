@@ -114,6 +114,12 @@ func TestReadingRetryAfterLostResponseAndDatabaseReopen(t *testing.T) {
 	}
 	require.Error(t, err)
 	require.Equal(t, "1", f.state().Revision)
+
+	stale := progressPayload("0", .3)
+	r := f.call("POST", path, stale, nil)
+	assertProblem(t, r, 409, "progress_conflict")
+	require.Equal(t, new("1"), decodeWeb[Problem](t, r).CurrentRevision)
+
 	f.server.Close()
 	require.NoError(t, f.api.Stop())
 	require.NoError(t, f.db.DB.Close())
@@ -121,17 +127,20 @@ func TestReadingRetryAfterLostResponseAndDatabaseReopen(t *testing.T) {
 	f.start()
 
 	require.Equal(t, 200, f.koWrite("book_a", "ko", .9, "newer head").status)
-	r := f.call("POST", path, event, nil)
+	r = f.call("POST", path, event, nil)
 	require.Equal(t, 200, r.status, string(r.body))
 	receipt := decodeWeb[Receipt](t, r)
 	require.Equal(t, event["event_id"], receipt.EventId)
 	require.Equal(t, "1", *receipt.Revision)
 	event["fraction"] = .5
 	assertProblem(t, f.call("POST", path, event, nil), 409, "idempotency_conflict")
+	r = f.call("POST", path, stale, nil)
+	assertProblem(t, r, 409, "progress_conflict")
+	require.Equal(t, new("1"), decodeWeb[Problem](t, r).CurrentRevision)
 	head := f.state()
 	require.Equal(t, "2", head.Revision)
 	require.Equal(t, "newer head", *head.Position)
-	require.Equal(t, 1, f.count("reading_receipts"))
+	require.Equal(t, 2, f.count("reading_receipts"))
 }
 
 func TestSyncNinjaActivityCreditAndCursor(t *testing.T) {

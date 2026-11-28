@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,8 +30,25 @@ func TestRestoreCollisionPublishesOnlyWithCatalog(t *testing.T) {
 	entries, err := os.ReadDir(library)
 	require.NoError(t, err)
 	require.Len(t, entries, 2, "failed restore left files in the live library")
-	require.FileExists(t, live)
 	require.FileExists(t, obstruction)
+	require.NoError(t, os.Remove(obstruction))
+	require.NoError(t, os.Remove(filepath.Join(books, "z")))
+
+	// Publication Failure - Block the live catalog write after the collision copy is installed.
+	f.exec(`PRAGMA busy_timeout=0`)
+	writer, err := sql.Open("sqlite", filepath.Join(f.cfg.ConfigPath, f.cfg.DBName+".db")+"?_txlock=immediate")
+	require.NoError(t, err)
+	defer writer.Close()
+	lock, err := writer.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer lock.Rollback()
+	require.ErrorContains(t, f.api.applyStagedRestore(t.Context(), stage, library), "database is locked")
+	require.NoError(t, lock.Rollback())
+	entries, err = os.ReadDir(library)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "failed catalog publication left files in the live library")
+	require.FileExists(t, live)
+
 	var id string
 	require.NoError(t, f.db.DB.QueryRow(`SELECT id FROM documents`).Scan(&id))
 	require.Equal(t, "live", id)
@@ -38,7 +56,6 @@ func TestRestoreCollisionPublishesOnlyWithCatalog(t *testing.T) {
 	require.NotNil(t, stillSignedIn)
 	require.Equal(t, owner.ReadingGeneration, stillSignedIn.ReadingGeneration)
 
-	require.NoError(t, os.Remove(obstruction))
 	require.NoError(t, f.api.applyStagedRestore(t.Context(), stage, library))
 	var path string
 	require.NoError(t, f.db.DB.QueryRow(`SELECT id,filepath FROM documents`).Scan(&id, &path))

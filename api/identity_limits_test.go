@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"reichard.io/antholume/reading"
 )
 
 func TestCredentialWorkIsBoundedAndStorageFailureDoesNotExpireIdentity(t *testing.T) {
@@ -35,6 +36,15 @@ func TestWebReadingFencesRecreatedAccount(t *testing.T) {
 	assertProblem(t, f.call("POST", path, event, nil), 401, "unauthenticated")
 	replacement := f.register("alice")
 	require.NotEqual(t, original, replacement.User.AccountId)
+
+	// In-Flight Write - Authentication preceded deletion, but storage sees the replacement account.
+	stale := reading.WithAccountID(t.Context(), original)
+	err := f.api.reading.RegisterDevice(stale, "alice", "web-device", "Original browser")
+	var failure *reading.Failure
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, &reading.Failure{Status: 401, Code: "unauthenticated"}, failure)
+	require.Zero(t, f.count("devices"))
+
 	require.Equal(t, 200, f.call("POST", devices, Device{Id: "web-device", Name: "Replacement browser"}, nil).status)
 	assertProblem(t, f.call("POST", path, event, map[string]string{"X-AnthoLume-Account": original}), 401, "account_changed")
 	require.Equal(t, "0", f.state().Revision)
