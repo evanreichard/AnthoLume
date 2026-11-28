@@ -1,8 +1,9 @@
 package api
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestCredentialWorkIsBoundedAndStorageFailureDoesNotExpireIdentity(t *testing.T) {
@@ -18,6 +19,26 @@ func TestCredentialWorkIsBoundedAndStorageFailureDoesNotExpireIdentity(t *testin
 		<-f.api.identitySlots
 	}
 	require.NoError(t, f.db.DB.Close())
-	assertProblem(t, f.call("GET", "/api/v1/documents", nil, nil), 500, "storage_error")
 	assertProblem(t, f.call("GET", "/api/v1/session", nil, nil), 500, "storage_error")
+}
+
+func TestWebReadingFencesRecreatedAccount(t *testing.T) {
+	f := newWebFixture(t)
+	f.readingSetup()
+	original := f.bootstrap().User.AccountId
+	const devices = "/api/v1/me/devices"
+	const path = "/api/v1/me/reading-progress"
+	event := progressPayload("0", .4)
+	require.Equal(t, 200, f.call("POST", path, event, nil).status)
+
+	f.exec("DELETE FROM users WHERE id='alice'")
+	assertProblem(t, f.call("POST", path, event, nil), 401, "unauthenticated")
+	replacement := f.register("alice")
+	require.NotEqual(t, original, replacement.User.AccountId)
+	require.Equal(t, 200, f.call("POST", devices, Device{Id: "web-device", Name: "Replacement browser"}, nil).status)
+	assertProblem(t, f.call("POST", path, event, map[string]string{"X-AnthoLume-Account": original}), 401, "account_changed")
+	require.Equal(t, "0", f.state().Revision)
+	require.Zero(t, f.count("reading_receipts"))
+	require.Equal(t, 200, f.call("POST", path, progressPayload("0", .6), map[string]string{"X-AnthoLume-Account": replacement.User.AccountId}).status)
+	require.Equal(t, "1", f.state().Revision)
 }

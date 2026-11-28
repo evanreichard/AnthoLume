@@ -1,16 +1,13 @@
 package api
 
 import (
-	"bytes"
 	"encoding/base64"
-	"github.com/stretchr/testify/require"
-	"image"
-	"image/color"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func requireCoverPolicy(t *testing.T, r webResponse) {
@@ -29,47 +26,25 @@ func TestCoverServesRealSVGWithInertNavigationPolicy(t *testing.T) {
 	f.register("alice")
 	cover := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>`)
 	require.NoError(t, os.WriteFile(filepath.Join(f.cfg.DataPath, "covers", "cover.svg"), cover, 0600))
-	f.exec("INSERT INTO documents(id,coverfile) VALUES('svg','cover.svg')")
-	var raster bytes.Buffer
-	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
-	img.Set(0, 0, color.RGBA{R: 255, A: 255})
-	require.NoError(t, png.Encode(&raster, img))
-	require.NoError(t, os.WriteFile(filepath.Join(f.cfg.DataPath, "covers", "cover.png"), raster.Bytes(), 0600))
-	f.exec("INSERT INTO documents(id,coverfile) VALUES('raster','cover.png')")
+	f.exec("INSERT INTO documents(id,coverfile) VALUES('svg','cover.svg'),('missing','gone.svg')")
+	const path = "/api/v1/documents/svg/cover"
+	r := f.call("GET", path, nil, nil)
+	require.Equal(t, 200, r.status, string(r.body))
+	require.Equal(t, cover, r.body)
+	require.Contains(t, r.header.Get("Content-Type"), "image/svg+xml")
+	requireCoverPolicy(t, r)
+	r = f.call("GET", path, nil, map[string]string{"Range": "bytes=0-7"})
+	require.Equal(t, 206, r.status, string(r.body))
+	require.Equal(t, cover[:8], r.body)
+	requireCoverPolicy(t, r)
+
+	assertProblem(t, f.call("GET", "/api/v1/documents/missing/cover", nil, nil), 404, "not_found")
 	headers := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("alice:password"))}
-	for _, item := range []struct {
-		id, media string
-		body      []byte
-	}{{"svg", "image/svg+xml", cover}, {"raster", "image/png", raster.Bytes()}} {
-		for _, prefix := range []string{"/api/v1/documents/", "/api/opds/documents/"} {
-			path := prefix + item.id + "/cover"
-			t.Run(path, func(t *testing.T) {
-				r := f.call("GET", path, nil, headers)
-				require.Equal(t, 200, r.status, string(r.body))
-				require.Equal(t, item.body, r.body)
-				require.Contains(t, r.header.Get("Content-Type"), item.media)
-				requireCoverPolicy(t, r)
-				partial := f.call("GET", path, nil, map[string]string{"Authorization": headers["Authorization"], "Range": "bytes=0-7"})
-				require.Equal(t, 206, partial.status, string(partial.body))
-				require.Equal(t, item.body[:8], partial.body)
-				requireCoverPolicy(t, partial)
-				conditional := f.call("GET", path, nil, map[string]string{"Authorization": headers["Authorization"], "If-Modified-Since": r.header.Get("Last-Modified")})
-				require.Equal(t, 304, conditional.status, string(conditional.body))
-				require.Empty(t, conditional.body)
-				requireCoverPolicy(t, conditional)
-			})
-		}
-	}
+	r = f.call("GET", "/api/opds/documents/missing/cover", nil, headers)
+	require.Equal(t, 200, r.status, string(r.body))
 	fallback, err := os.ReadFile("../assets/images/no-cover.jpg")
 	require.NoError(t, err)
-	f.exec("INSERT INTO documents(id,coverfile) VALUES('unknown-cover','UNKNOWN'),('missing-cover','gone.svg')")
-	for _, id := range []string{"unknown-cover", "missing-cover"} {
-		for _, prefix := range []string{"/api/opds/documents/"} {
-			r := f.call("GET", prefix+id+"/cover", nil, headers)
-			require.Equal(t, 200, r.status)
-			require.Equal(t, fallback, r.body)
-			require.Contains(t, r.header.Get("Content-Type"), "image/jpeg")
-			requireCoverPolicy(t, r)
-		}
-	}
+	require.Equal(t, fallback, r.body)
+	require.Contains(t, r.header.Get("Content-Type"), "image/jpeg")
+	requireCoverPolicy(t, r)
 }

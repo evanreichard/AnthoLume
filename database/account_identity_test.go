@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/google/uuid"
@@ -37,6 +38,12 @@ func TestAccountIdentityBackfillAndUsernameReuse(t *testing.T) {
 	require.Equal(t, original, identity("alice"))
 	_, err := db.DB.Exec(`UPDATE account_identities SET account_id='changed' WHERE user_id='alice'`)
 	require.ErrorContains(t, err, "account identity is immutable")
-	exec(`DELETE FROM users WHERE id='alice'; INSERT INTO users(id,pass,auth_hash) VALUES('alice','different','new-token')`)
+	ctx := context.Background()
+	changed, err := db.Queries.DeleteUser(ctx, "alice")
+	require.NoError(t, err)
+	require.EqualValues(t, 1, changed)
+	_, err = db.Queries.GetUser(ctx, "alice")
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	exec(`INSERT INTO users(id,pass,auth_hash) VALUES('alice','different','new-token')`)
 	require.NotEqual(t, original, identity("alice"))
 }

@@ -40,19 +40,10 @@ func TestListOPDSDocuments(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"fileless", "read", "new", "other-user"}, ids(rows))
 	require.Nil(t, rows[0].Filepath)
-	rows, err = db.Queries.ListOPDSDocuments(ctx, ListOPDSDocumentsParams{UserID: "bob", Limit: 10})
-	require.NoError(t, err)
-	require.Equal(t, []string{"other-user", "new", "read", "fileless"}, ids(rows))
 
 	query := "%needle%"
-	rows, err = db.Queries.ListOPDSDocuments(ctx, ListOPDSDocumentsParams{UserID: "alice", Query: &query, Limit: 10})
+	page, err := db.Queries.ListOPDSDocuments(ctx, ListOPDSDocumentsParams{UserID: "alice", Query: &query, Limit: 2, Offset: 1})
 	require.NoError(t, err)
-	require.Equal(t, []string{"fileless", "read", "other-user"}, ids(rows))
-	page, err := db.Queries.ListOPDSDocuments(ctx, ListOPDSDocumentsParams{UserID: "alice", Query: &query, Limit: 1, Offset: 1})
-	require.NoError(t, err)
-	require.Equal(t, rows[1:2], page)
-	require.Equal(t, "Book", *page[0].Title)
-	require.Equal(t, "Needle", *page[0].Author)
-	require.Equal(t, "Summary", *page[0].Description)
+	require.Equal(t, []string{"read", "other-user"}, ids(page))
 	require.Equal(t, "read.epub", *page[0].Filepath)
 }

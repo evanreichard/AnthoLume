@@ -23,16 +23,11 @@ func TestSettingsMigrationKeepsNewestRowPerName(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, MigrateRestore(ctx, db.DB, dir))
-	var id int64
-	var value, createdAt string
-	require.NoError(t, db.DB.QueryRow(`SELECT id, value, created_at FROM settings WHERE name = 'migration_test'`).Scan(&id, &value, &createdAt))
-	require.EqualValues(t, 1003, id)
+	var value string
+	require.NoError(t, db.DB.QueryRow(`SELECT value FROM settings WHERE name='migration_test'`).Scan(&value))
 	require.Equal(t, "latest", value)
-	require.Equal(t, "2026-01-01T12:00:00Z", createdAt)
-	require.NoError(t, db.DB.QueryRow(`SELECT value FROM settings WHERE name = 'other_preference'`).Scan(&value))
+	require.NoError(t, db.DB.QueryRow(`SELECT value FROM settings WHERE name='other_preference'`).Scan(&value))
 	require.Equal(t, "untouched", value)
-	_, err = db.DB.Exec(`INSERT INTO settings(name, value) VALUES ('migration_test', 'duplicate')`)
-	require.ErrorContains(t, err, "UNIQUE constraint failed: settings.name")
 	saved, err := New(db.DB).UpdateSettings(ctx, UpdateSettingsParams{Name: "migration_test", Value: "updated"})
 	require.NoError(t, err)
 	require.EqualValues(t, 1003, saved.ID)

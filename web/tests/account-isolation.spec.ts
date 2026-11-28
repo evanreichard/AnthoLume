@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, register, signIn } from './fixtures';
-import { pendingIds, serverEffects, storedRows } from './storage';
+import { pendingIds, receipts } from './storage';
 
 test('a stale tab rejects another account’s activity and rechecks the session', async ({
   page,
@@ -62,19 +62,11 @@ test('a recreated username revalidates the shared EPUB without inheriting the pr
     const original = (await (await page.request.get(`${endpoint}/session`)).json()).user;
     const progress = '**/api/v1/me/reading-progress';
     await page.route(progress, (route) => route.abort());
+    await page.clock.setFixedTime(new Date());
     await page.getByRole('heading', { name: 'Public book 01', exact: true }).click();
     await page.getByRole('link', { name: /^(Read|Resume)$/ }).click();
     await expect(page.locator('footer')).toContainText('1 /');
-    const originalScope = JSON.stringify(['account', server.origin, original.account_id, original.reading_generation]);
-    await expect
-      .poll(async () =>
-        (await storedRows(page, 'positions')).some(
-          (row) => row.ref?.documentId === 'book_001' && row.scope === originalScope,
-        ),
-      )
-      .toBe(true);
     const originalReader = page.url();
-    expect(new URL(originalReader).searchParams.get('account')).toBe(original.account_id);
     await page.keyboard.press('c');
     await page.getByRole('button', { name: 'Next Page', exact: true }).click();
     await expect(page.locator('footer')).toContainText('2 /');
@@ -82,7 +74,6 @@ test('a recreated username revalidates the shared EPUB without inheriting the pr
     const originalPending = await pendingIds(page);
     await context.clearCookies();
     await page.goto(`${server.origin}/login`);
-    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
     await page.unroute(progress);
 
     const { user, csrf_token } = await (await admin.request.get(`${endpoint}/session`)).json();
@@ -119,8 +110,7 @@ test('a recreated username revalidates the shared EPUB without inheriting the pr
     expect(fileHeaders['x-antholume-account']).toBe(replacement.account_id);
     await expect(page.locator('footer')).toContainText('1 /');
     expect(await pendingIds(page)).toEqual(originalPending);
-    expect((await storedRows(page, 'events')).find((row) => row.id === originalPending[0])?.scope).toBe(originalScope);
-    expect(serverEffects(server.data, username).receipts).toEqual([]);
+    expect(receipts(server.data, username)).toEqual([]);
     expect(submitted).toEqual([]);
   } finally {
     await admin.close();

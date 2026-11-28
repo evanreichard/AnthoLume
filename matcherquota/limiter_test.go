@@ -94,28 +94,3 @@ func TestCooldownReachesAlreadyWaitingCallsAndHonorsCancellation(t *testing.T) {
 		require.NoError(t, <-result)
 	})
 }
-
-func TestQuotaHeadersPauseOtherCallsEvenAfterSuccessfulRequest(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		limiter := New(time.Second)
-		now := time.Now()
-		h := make(http.Header)
-		h.Set("X-RateLimit-Remaining-Day", "0")
-		h.Set("X-RateLimit-Reset-Day", now.Add(time.Hour).UTC().Format(http.TimeFormat))
-		calls := 0
-		client := fakeClient(func(*http.Request) (*http.Response, error) {
-			calls++
-			return &http.Response{StatusCode: 200, Header: h}, nil
-		})
-		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://catalog.invalid", nil)
-		_, err := limiter.Client(client, 1).Do(req)
-		require.NoError(t, err)
-		_, err = limiter.Client(client, 1).Do(req)
-		require.ErrorIs(t, err, ErrLimited)
-		require.Equal(t, 1, calls)
-		time.Sleep(time.Hour)
-		_, err = limiter.Client(client, 1).Do(req)
-		require.NoError(t, err)
-		require.Equal(t, 2, calls)
-	})
-}

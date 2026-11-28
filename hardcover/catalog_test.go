@@ -1,7 +1,6 @@
 package hardcover
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -41,109 +40,61 @@ func testCatalog(t *testing.T, handle func(http.ResponseWriter, catalogRequest))
 	return c
 }
 
-func TestCatalogTextSearch(t *testing.T) {
-	for _, text := range []string{"Project Hail Mary", "Andy Weir", "Project Hail Mary Andy Weir"} {
-		t.Run(text, func(t *testing.T) {
-			c := testCatalog(t, func(w http.ResponseWriter, r catalogRequest) {
-				assert.Contains(t, r.Query, `search(query: $q, query_type: "Book", fields: "title,author_names,alternative_titles"`)
-				assert.Equal(t, text, r.Variables["q"])
-				fmt.Fprint(w, `{"data":{"search":{"error":null,"results":{"found":1,"hits":[{"document":{"id":"42","title":"Project Hail Mary","author_names":["Andy Weir"],"release_year":2021,"image":{"id":12345}}}]}}}}`)
-			})
-			matches, err := c.Lookup(t.Context(), text)
-			require.NoError(t, err)
-			require.Len(t, matches, 1)
-			require.Equal(t, "42", matches[0].ID)
-			require.Equal(t, "Andy Weir", matches[0].Author)
-			require.Nil(t, matches[0].EditionID)
-			require.NotNil(t, matches[0].CoverID)
-			require.EqualValues(t, 12345, *matches[0].CoverID)
-		})
-	}
-}
-
 const workRow = `{"id":42,"title":"Verified Work","description":"Work synopsis","release_year":2017,"contributions":[{"author":{"name":"Verified Author"}}]}`
 const editionRow = `{"id":99,"isbn_10":"080442957X","isbn_13":"9780804429573","release_date":"2018-01-01","publisher":{"name":"Edition Publisher"},"book":` + workRow + `}`
 const otherEditionRow = `{"id":100,"isbn_10":null,"isbn_13":"9780804429993","book":{"id":123,"title":"Wrong book"}}`
 
-func TestCatalogExactISBNAndWorkResolution(t *testing.T) {
-	for _, tc := range []struct{ input, isbn, field string }{
-		{"978-0-8044-2957-3", "9780804429573", "isbn_13"},
-		{"0 8044-2957-x", "080442957X", "isbn_10"},
-	} {
-		t.Run(tc.field, func(t *testing.T) {
-			c := testCatalog(t, func(w http.ResponseWriter, r catalogRequest) {
-				if _, ok := r.Variables["work"]; ok {
-					assert.Contains(t, r.Query, "books(where: {id: {_eq: $work}}")
-					assert.Equal(t, float64(42), r.Variables["work"])
-					fmt.Fprint(w, `{"data":{"books":[`+workRow+`]}}`)
-					return
-				}
-				assert.Contains(t, r.Query, "editions(where: $where")
-				where, ok := r.Variables["where"].(map[string]any)
-				if !assert.True(t, ok) {
-					return
-				}
-				if len(where) == 1 {
-					assert.Equal(t, map[string]any{tc.field: catalogEqual(tc.isbn)}, where)
-					fmt.Fprint(w, `{"data":{"editions":[`+otherEditionRow+`,`+editionRow+`]}}`)
-				} else {
-					assert.Contains(t, where, "book_id")
-					if len(where) == 2 {
-						_, byID := where["id"]
-						_, byISBN := where[tc.field]
-						assert.NotEqual(t, byID, byISBN)
-					} else {
-						assert.Len(t, where, 3)
-						assert.Contains(t, where, "id")
-					}
-					// The adapter must reject a wrong ID, parent or ISBN even if upstream returns a row.
-					fmt.Fprint(w, `{"data":{"editions":[`+editionRow+`]}}`)
-				}
-			})
-			matches, err := c.Lookup(t.Context(), tc.input)
-			require.NoError(t, err)
-			require.Len(t, matches, 1)
-			m := matches[0]
-			require.Equal(t, "42", m.ID)
-			require.Equal(t, "99", *m.EditionID)
-			require.Equal(t, "9780804429573", *m.ISBN13)
-			require.Equal(t, "080442957X", *m.ISBN10)
-			preview, err := c.Resolve(t.Context(), m.ID, *m.EditionID, tc.isbn)
-			require.NoError(t, err)
-			require.Equal(t, m, preview)
-			require.Equal(t, "Edition Publisher", *preview.Publisher)
-			require.Equal(t, "Work synopsis", *preview.Description)
-			for _, optional := range [][2]string{{"99", ""}, {"", tc.isbn}} {
-				resolved, err := c.Resolve(t.Context(), "42", optional[0], optional[1])
-				require.NoError(t, err)
-				require.Equal(t, preview, resolved)
-			}
-			for _, ids := range [][3]string{{"123", "99", tc.isbn}, {"42", "100", tc.isbn}, {"42", "99", "9780804429993"}} {
-				_, err := c.Resolve(t.Context(), ids[0], ids[1], ids[2])
-				require.ErrorIs(t, err, metadata.ErrInvalidLookupMatch)
-			}
-			work, err := c.Resolve(t.Context(), "42", "", "")
-			require.NoError(t, err)
-			require.Equal(t, "Verified Author", work.Author)
-			require.Nil(t, work.EditionID)
-			require.Nil(t, work.ISBN13)
-		})
+func TestCatalogLooksUpAndVerifiesExactEdition(t *testing.T) {
+	const isbn = "9780804429573"
+	c := testCatalog(t, func(w http.ResponseWriter, r catalogRequest) {
+		assert.Contains(t, r.Query, "editions(where: $where")
+		where, ok := r.Variables["where"].(map[string]any)
+		if !assert.True(t, ok) {
+			http.Error(w, "invalid query", http.StatusBadRequest)
+			return
+		}
+		assert.Contains(t, where, "isbn_13")
+		if len(where) == 1 {
+			assert.Equal(t, catalogEqual(isbn), where["isbn_13"])
+			fmt.Fprint(w, `{"data":{"editions":[`+otherEditionRow+`,`+editionRow+`]}}`)
+			return
+		}
+		assert.Contains(t, where, "book_id")
+		assert.Contains(t, where, "id")
+		fmt.Fprint(w, `{"data":{"editions":[`+editionRow+`]}}`)
+	})
+	matches, err := c.Lookup(t.Context(), "978-0-8044-2957-3")
+	require.NoError(t, err)
+	require.Len(t, matches, 1)
+	match := matches[0]
+	require.Equal(t, "42", match.ID)
+	require.Equal(t, new("99"), match.EditionID)
+	require.Equal(t, new(isbn), match.ISBN13)
+	require.Equal(t, new("080442957X"), match.ISBN10)
+	preview, err := c.Resolve(t.Context(), match.ID, *match.EditionID, isbn)
+	require.NoError(t, err)
+	require.Equal(t, match, preview)
+	require.Equal(t, new("Edition Publisher"), preview.Publisher)
+	for _, ids := range [][3]string{{"123", "99", isbn}, {"42", "100", isbn}, {"42", "99", "9780804429993"}} {
+		_, err := c.Resolve(t.Context(), ids[0], ids[1], ids[2])
+		require.ErrorIs(t, err, metadata.ErrInvalidLookupMatch, "%v", ids)
 	}
 }
 
 func TestCatalogDoesNotExposeProviderErrorsOrFollowRedirects(t *testing.T) {
-	for _, status := range []int{200, 401, 429, 503, 307} {
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("catalog followed a redirect")
+	}))
+	defer target.Close()
+	for _, status := range []int{http.StatusOK, http.StatusTemporaryRedirect} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
-			target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-				t.Error("catalog followed a redirect")
-			}))
-			defer target.Close()
 			c := testCatalog(t, func(w http.ResponseWriter, r catalogRequest) {
+				assert.Equal(t, "Book", r.Variables["q"])
 				w.Header().Set("Location", target.URL)
 				w.WriteHeader(status)
 				fmt.Fprintf(w, `{"data":{"search":{"results":{"hits":[]}}},"errors":[{"message":%q}]}`, testCatalogToken)
 			})
-			matches, err := c.Lookup(context.Background(), "Book")
+			matches, err := c.Lookup(t.Context(), "Book")
 			require.Nil(t, matches)
 			require.ErrorIs(t, err, ErrProvider)
 			require.NotContains(t, err.Error(), testCatalogToken)

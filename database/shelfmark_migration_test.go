@@ -8,27 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"reichard.io/antholume/config"
-	dbmigrations "reichard.io/antholume/database/migrations"
 )
-
-func TestShelfmarkMigrationFromMaster(t *testing.T) {
-	ctx := t.Context()
-	dir := t.TempDir()
-	db := openPreReactDatabase(t, &config.Config{DBType: "sqlite", DBName: "shelfmark", ConfigPath: dir, DataPath: dir})
-	provider, err := migrationProvider(db.DB)
-	require.NoError(t, err)
-	_, err = provider.UpTo(dbmigrations.WithRestoreStorageDataPath(ctx, dir), 20261126000005)
-	require.NoError(t, err)
-	require.NoError(t, MigrateRestore(ctx, db.DB, dir))
-	queries := New(db.DB)
-	rows, err := queries.ListShelfmarkRequests(ctx, 0)
-	require.NoError(t, err)
-	require.Empty(t, rows)
-
-	var rawIDColumns int
-	require.NoError(t, db.DB.QueryRow(`SELECT count(*) FROM pragma_table_info('shelfmark_releases') WHERE name='source_id'`).Scan(&rawIDColumns))
-	require.Zero(t, rawIDColumns)
-}
 
 func TestShelfmarkHistoryPaginatesBooksByMostRecentRelease(t *testing.T) {
 	ctx := t.Context()

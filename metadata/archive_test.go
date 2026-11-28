@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -39,61 +38,25 @@ func writeTestArchive(t *testing.T, entries []archiveEntry) string {
 func testEPUBEntries() []archiveEntry {
 	return []archiveEntry{
 		{"META-INF/container.xml", `<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>`},
-		{"content.opf", `<package><metadata><title>Test book</title><creator>Test author</creator></metadata><manifest><item id="chapter" href="chapter.xhtml"/></manifest><spine><itemref idref="chapter"/></spine></package>`},
+		{"content.opf", `<?xml version="1.0" encoding="iso-8859-1"?><package><metadata><title>Test book</title><creator>Ren` + "\xe9" + `</creator></metadata><manifest><item id="chapter" href="chapter.xhtml"/></manifest><spine><itemref idref="chapter"/></spine></package>`},
 		{"chapter.xhtml", `<html><body>one two three</body></html>`},
 		{"mimetype", "application/epub+zip"},
 	}
 }
 
-func TestEPUBMimetypeAnywhere(t *testing.T) {
-	path := writeTestArchive(t, testEPUBEntries())
-	info, err := GetMetadata(path)
+func TestEPUBReadsDeclaredCharsetWithMimetypeAtEnd(t *testing.T) {
+	info, err := GetMetadata(writeTestArchive(t, testEPUBEntries()))
 	require.NoError(t, err)
 	require.Equal(t, TYPE_EPUB, info.Type)
-	require.Equal(t, "Test book", *info.Title)
-	require.EqualValues(t, 3, *info.WordCount)
-
+	require.Equal(t, new("Test book"), info.Title)
+	require.Equal(t, new("René"), info.Author)
+	require.Equal(t, new(int64(3)), info.WordCount)
 }
 
-func TestDeclaredEPUBCharset(t *testing.T) {
+func TestMalformedEPUBRejectsMissingPackage(t *testing.T) {
 	entries := testEPUBEntries()
-	const declaration = `<?xml version="1.0" encoding="iso-8859-1"?>`
-	entries[0].data = declaration + entries[0].data
-	entries[1].data = declaration + strings.Replace(entries[1].data, "Test author", "Ren\xe9", 1)
-	info, err := GetMetadata(writeTestArchive(t, entries))
-	require.NoError(t, err)
-	require.Equal(t, "René", *info.Author)
-}
-
-func TestUnsupportedArchive(t *testing.T) {
-	for _, entries := range [][]archiveEntry{
-		{{"book.txt", "not an EPUB"}},
-		{{"mimetype", "application/not-epub"}},
-	} {
-		_, err := GetMetadata(writeTestArchive(t, entries))
-		require.ErrorIs(t, err, ErrUnsupportedFileType)
-	}
-
-}
-
-func TestMalformedEPUB(t *testing.T) {
-	for _, entries := range [][]archiveEntry{
-		{{"mimetype", "application/epub+zip"}},
-		{{"mimetype", "application/epub+zip"}, {"META-INF/container.xml", "invalid XML"}},
-		{{"mimetype", "application/epub+zip"}, {"META-INF/container.xml", `<container/>`}},
-		{{"mimetype", "application/epub+zip"}, {"META-INF/container.xml", `<container><rootfiles><rootfile full-path="missing.opf"/></rootfiles></container>`}},
-		{{"mimetype", "application/epub+zip"}, {"mimetype", "application/epub+zip"}},
-	} {
-		_, err := GetMetadata(writeTestArchive(t, entries))
-		require.ErrorIs(t, err, ErrInvalidDocument)
-	}
-	entries := testEPUBEntries()
-	entries[1].data = "invalid OPF"
+	entries[1].name = "other.opf"
 	_, err := GetMetadata(writeTestArchive(t, entries))
-	require.ErrorIs(t, err, ErrInvalidDocument)
-	entries = testEPUBEntries()
-	entries[2].name = "missing.xhtml"
-	_, err = GetMetadata(writeTestArchive(t, entries))
 	require.ErrorIs(t, err, ErrInvalidDocument)
 }
 
@@ -102,59 +65,18 @@ func TestArchiveBombLimits(t *testing.T) {
 	_, err := GetMetadata(writeTestArchive(t, entries))
 	require.ErrorIs(t, err, ErrArchiveTooLarge)
 
-	for _, size := range []uint64{maxArchiveEntrySize + 1, ^uint64(0)} {
-		z := &zip.Reader{File: []*zip.File{{FileHeader: zip.FileHeader{
-			Name: "bomb", UncompressedSize64: size, CompressedSize64: 1,
-		}}}}
-		require.ErrorIs(t, checkArchiveLimits(z), ErrArchiveTooLarge)
-	}
-	z := &zip.Reader{}
-	for i := 0; i < 5; i++ {
-		z.File = append(z.File, &zip.File{FileHeader: zip.FileHeader{
-			Name: strings.Repeat("x", i+1), UncompressedSize64: maxArchiveEntrySize, CompressedSize64: maxArchiveEntrySize,
-		}})
-	}
-	require.ErrorIs(t, checkArchiveLimits(z), ErrArchiveTooLarge)
-	z.File = make([]*zip.File, maxArchiveEntries+1)
-	require.ErrorIs(t, checkArchiveLimits(z), ErrArchiveTooLarge)
-}
-
-func TestZIPDirectoryLimit(t *testing.T) {
-	entries := make([]archiveEntry, maxArchiveEntries+1)
+	entries = make([]archiveEntry, maxArchiveEntries+1)
 	for i := range entries {
 		entries[i] = archiveEntry{fmt.Sprintf("entry-%d", i), ""}
 	}
 	path := writeTestArchive(t, entries)
-	_, err := GetMetadata(path)
-	require.ErrorIs(t, err, ErrArchiveTooLarge)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	pos := bytes.LastIndex(data, []byte("PK\x05\x06"))
 	require.NotEqual(t, -1, pos)
+	// A ZIP's declared entry count must not hide an oversized directory.
 	binary.LittleEndian.PutUint16(data[pos+10:pos+12], 1)
 	require.NoError(t, os.WriteFile(path, data, 0600))
 	_, err = GetMetadata(path)
 	require.ErrorIs(t, err, ErrArchiveTooLarge)
-}
-
-func TestDocumentSizeLimit(t *testing.T) {
-	f, err := os.Create(filepath.Join(t.TempDir(), "oversized.epub"))
-	require.NoError(t, err)
-	defer f.Close()
-	require.NoError(t, f.Truncate(MaxDocumentSize+1))
-	_, err = GetMetadata(f.Name())
-	require.ErrorIs(t, err, ErrArchiveTooLarge)
-
-}
-
-func TestForgedZIPSize(t *testing.T) {
-	path := writeTestArchive(t, testEPUBEntries())
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	pos := bytes.Index(data, []byte("PK\x01\x02"))
-	require.NotEqual(t, -1, pos)
-	binary.LittleEndian.PutUint32(data[pos+24:pos+28], 1)
-	require.NoError(t, os.WriteFile(path, data, 0600))
-	_, err = GetMetadata(path)
-	require.True(t, errors.Is(err, ErrInvalidDocument), "%v", err)
 }

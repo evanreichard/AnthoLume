@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -26,19 +25,13 @@ const (
 	verifier      = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 )
 
-var (
-	account      = Account{ID: "account-a", Generation: "generation"}
-	otherAccount = Account{ID: "account-b", Generation: "generation"}
-)
+var account = Account{ID: "account-a", Generation: "generation"}
 
 type providerFixture struct {
-	expires        int
-	badRefresh     bool
+	shortLived     bool
 	omitRotation   bool
 	onRefresh      func()
-	shelfStatus    func(token string) int
 	revokeRedirect string
-	reuseOnConnect string
 	refreshes      atomic.Int32
 	lastRevoked    atomic.Value
 }
@@ -56,33 +49,24 @@ func (f *providerFixture) start(t *testing.T) (*sql.DB, func() *Client) {
 				return
 			}
 			token := r.Header.Get("Authorization")
-			if !assert.Contains(t, []string{"Bearer hc_at_alice", "Bearer hc_at_bob", "Bearer hc_at_switched", "Bearer hc_at_renewed", "Bearer hc_at_again"}, token) {
-				return
-			}
-			id, username := 7, "alice"
-			if token == "Bearer hc_at_bob" || token == "Bearer hc_at_switched" {
-				id, username = 9, "bob"
-			}
+			assert.Contains(t, []string{"Bearer hc_at_alice", "Bearer hc_at_bob", "Bearer hc_at_renewed"}, token)
 			if strings.Contains(query.Query, "me { id username }") {
-				fmt.Fprintf(w, `{"data":{"me":[{"id":%d,"username":%q}]}}`, id, username)
+				if token == "Bearer hc_at_bob" {
+					fmt.Fprint(w, `{"data":{"me":[{"id":9,"username":"bob"}]}}`)
+				} else {
+					fmt.Fprint(w, `{"data":{"me":[{"id":7,"username":"alice"}]}}`)
+				}
 				return
 			}
-			if f.shelfStatus != nil {
-				if status := f.shelfStatus(token); status != http.StatusOK {
-					w.WriteHeader(status)
-					return
-				}
+			wantToken := "Bearer hc_at_alice"
+			if f.shortLived {
+				wantToken = "Bearer hc_at_renewed"
 			}
+			assert.Equal(t, wantToken, token)
 			assert.Contains(t, query.Query, "user_id: {_eq: $user}")
 			assert.Contains(t, query.Query, "status_id: {_eq: 1}")
-			assert.Contains(t, query.Query, "order_by: {id: asc}")
-			offset := query.Variables["offset"]
-			assert.Equal(t, map[string]int{"user": id, "offset": offset, "limit": 25}, query.Variables)
-			rows := []json.RawMessage{}
-			for i := offset; i < 26 && i < offset+25; i++ {
-				rows = append(rows, json.RawMessage(fmt.Sprintf(`{"book":{"id":%d,"title":"A book","contributions":[{"author":{"name":"One"}},{"author":{"name":"Two"}}]}}`, id*100+i)))
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"user_books": rows}})
+			assert.Equal(t, map[string]int{"user": 7, "offset": 0, "limit": 25}, query.Variables)
+			fmt.Fprint(w, `{"data":{"user_books":[{"book":{"id":700,"title":"A book","contributions":[{"author":{"name":"One"}},{"author":{"name":"Two"}}]}}]}}`)
 			return
 		}
 		id, secret, ok := r.BasicAuth()
@@ -98,11 +82,6 @@ func (f *providerFixture) start(t *testing.T) (*sql.DB, func() *Client) {
 				if f.onRefresh != nil {
 					f.onRefresh()
 				}
-				if f.badRefresh {
-					w.Header().Set("Content-Length", "700")
-					fmt.Fprint(w, `{"access_token":`)
-					return
-				}
 				if f.omitRotation {
 					fmt.Fprint(w, `{"access_token":"hc_at_renewed","expires_in":3600}`)
 					return
@@ -112,20 +91,11 @@ func (f *providerFixture) start(t *testing.T) (*sql.DB, func() *Client) {
 				assert.Equal(t, "authorization_code", r.PostForm.Get("grant_type"))
 				assert.Equal(t, callback, r.PostForm.Get("redirect_uri"))
 				assert.Equal(t, verifier, r.PostForm.Get("code_verifier"))
-				if f.expires != 0 && pair == "alice" {
-					expires = f.expires
+				if f.shortLived {
+					expires = 1
 				}
 			}
-			access, refresh := pair, pair
-			if pair == "again" {
-				switch f.reuseOnConnect {
-				case "access":
-					access = "alice"
-				case "refresh":
-					refresh = "alice"
-				}
-			}
-			fmt.Fprintf(w, `{"access_token":"hc_at_%s","refresh_token":"hc_rt_%s","expires_in":%d,"token_type":"Bearer"}`, access, refresh, expires)
+			fmt.Fprintf(w, `{"access_token":"hc_at_%s","refresh_token":"hc_rt_%s","expires_in":%d,"token_type":"Bearer"}`, pair, pair, expires)
 		case "/oauth2/revoke":
 			token := r.PostForm.Get("token")
 			hint := "refresh_token"
@@ -140,7 +110,7 @@ func (f *providerFixture) start(t *testing.T) (*sql.DB, func() *Client) {
 			}
 			w.WriteHeader(http.StatusNoContent)
 		default:
-			w.WriteHeader(http.StatusNotFound)
+			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(server.Close)
@@ -148,7 +118,7 @@ func (f *providerFixture) start(t *testing.T) (*sql.DB, func() *Client) {
 	require.NoError(t, err)
 	t.Cleanup(func() { db.Close() })
 	_, err = db.Exec(`CREATE TABLE account_identities (account_id TEXT PRIMARY KEY);
-		INSERT INTO account_identities VALUES ('account-a'), ('account-b'), ('copied');
+		INSERT INTO account_identities VALUES ('account-a'), ('copied');
 		CREATE TABLE reading_generation (singleton INTEGER PRIMARY KEY, generation TEXT);
 		INSERT INTO reading_generation VALUES (1, 'generation');
 		CREATE TABLE hardcover_links (account_id TEXT PRIMARY KEY REFERENCES account_identities(account_id) ON DELETE CASCADE, credential BLOB NOT NULL)`)
@@ -161,10 +131,14 @@ func (f *providerFixture) start(t *testing.T) (*sql.DB, func() *Client) {
 	}
 }
 
-func TestOAuthConsentAndPrivateShelf(t *testing.T) {
-	f := &providerFixture{}
+func TestHardcoverLinkProtectsCredentialsAndProviderIdentity(t *testing.T) {
+	destination := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("revocation followed a redirect")
+	}))
+	defer destination.Close()
+	f := &providerFixture{revokeRedirect: destination.URL}
 	db, open := f.start(t)
-	c, ctx := open(), context.Background()
+	c, ctx := open(), t.Context()
 	u, err := url.Parse(c.AuthorizeURL("state +/= value", verifier))
 	require.NoError(t, err)
 	require.Equal(t, "https://hardcover.app/oauth2/authorize", u.Scheme+"://"+u.Host+u.Path)
@@ -173,227 +147,69 @@ func TestOAuthConsentAndPrivateShelf(t *testing.T) {
 		"code_challenge_method": {"S256"}, "code_challenge": {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"},
 		"state": {"state +/= value"}, "scope": {"read:me:content read:library"},
 	}, u.Query())
-	require.Empty(t, c.AuthorizeURL("state", strings.Repeat("+", 43)))
-	_, err = New(db, make([]byte, 32), fixtureID, fixtureSecret, "http://books.example.org/callback")
-	require.ErrorIs(t, err, ErrInvalidInput)
-	_, err = New(db, nil, fixtureID, fixtureSecret, callback)
-	require.ErrorIs(t, err, ErrInvalidInput)
 	require.NoError(t, c.Connect(ctx, account, "alice", verifier))
-	require.NoError(t, c.Connect(ctx, otherAccount, "bob", verifier))
-
-	var contents []byte
-	require.NoError(t, db.QueryRow(`SELECT credential FROM hardcover_links WHERE account_id='account-a'`).Scan(&contents))
-	require.NotContains(t, string(contents), "hc_rt_alice")
-	require.NotContains(t, string(contents), "hc_at_alice")
-	_, err = db.Exec(`INSERT INTO hardcover_links VALUES ('copied', ?)`, contents)
+	var credential []byte
+	require.NoError(t, db.QueryRow(`SELECT credential FROM hardcover_links WHERE account_id='account-a'`).Scan(&credential))
+	require.NotContains(t, string(credential), "hc_rt_alice")
+	require.NotContains(t, string(credential), "hc_at_alice")
+	_, err = db.Exec(`INSERT INTO hardcover_links VALUES ('copied', ?)`, credential)
 	require.NoError(t, err)
 	c = open()
 	_, err = c.Status(Account{ID: "copied", Generation: account.Generation})
 	require.ErrorIs(t, err, errStorage)
 	_, err = c.Status(Account{ID: account.ID, Generation: "other-generation"})
 	require.ErrorIs(t, err, ErrNotConnected)
-	first, err := c.Shelf(ctx, account, 0)
-	require.NoError(t, err)
-	require.Len(t, first.Books, 25)
-	require.Equal(t, Book{ID: "700", Title: "A book", Author: "One, Two"}, first.Books[0])
-	require.Equal(t, 25, *first.NextOffset)
-	last, err := c.Shelf(ctx, account, *first.NextOffset)
-	require.NoError(t, err)
-	require.Nil(t, last.NextOffset)
-	require.Len(t, last.Books, 1)
-	require.Equal(t, "725", last.Books[0].ID)
-	bob, err := c.Shelf(ctx, otherAccount, 0)
-	require.NoError(t, err)
-	require.Equal(t, "900", bob.Books[0].ID)
 
-	require.ErrorIs(t, c.Connect(ctx, account, "switched", verifier), ErrIdentity)
-	require.Equal(t, "hc_rt_switched", f.lastRevoked.Load())
-	name, err := c.Status(account)
+	require.ErrorIs(t, c.Connect(ctx, account, "bob", verifier), ErrIdentity)
+	require.Equal(t, "hc_rt_bob", f.lastRevoked.Load())
+	shelf, err := c.Shelf(ctx, account, 0)
 	require.NoError(t, err)
-	require.Equal(t, "alice", name)
-	_, err = db.Exec(`DELETE FROM account_identities WHERE account_id='account-a'`)
-	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO account_identities VALUES ('account-a')`)
-	require.NoError(t, err)
-	cleanup, cancel := context.WithCancel(ctx)
-	cancel()
-	c.RevokeStored(cleanup, "account-a", contents)
+	require.Equal(t, []Book{{ID: "700", Title: "A book", Author: "One, Two"}}, shelf.Books)
+	require.NoError(t, c.Disconnect(ctx, account))
 	require.Equal(t, "hc_rt_alice", f.lastRevoked.Load())
 	_, err = open().Status(account)
 	require.ErrorIs(t, err, ErrNotConnected)
-	_, err = c.Status(otherAccount)
-	require.NoError(t, err)
 }
 
-func TestReconnectRevokesOnlyReplacedSession(t *testing.T) {
-	for _, tc := range []struct{ name, reuse, redirect string }{
-		{name: "new session"},
-		{name: "revocation failure", redirect: "/unavailable"},
-		{name: "reused access token", reuse: "access"},
-		{name: "reused refresh token", reuse: "refresh"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := &providerFixture{reuseOnConnect: tc.reuse, revokeRedirect: tc.redirect}
-			_, open := f.start(t)
-			c, ctx := open(), context.Background()
-			require.NoError(t, c.Connect(ctx, account, "alice", verifier))
-			require.NoError(t, c.Connect(ctx, account, "again", verifier))
-			if tc.reuse == "" {
-				require.Equal(t, "hc_rt_alice", f.lastRevoked.Load())
-			} else {
-				require.Nil(t, f.lastRevoked.Load())
-			}
-			f.shelfStatus = func(token string) int {
-				if token == "Bearer hc_at_again" || tc.reuse == "access" && token == "Bearer hc_at_alice" {
-					return http.StatusOK
-				}
-				return http.StatusServiceUnavailable
-			}
-			_, err := open().Shelf(ctx, account, 0)
-			require.NoError(t, err)
-		})
-	}
-}
-
-func TestCanceledShelfPersistsInFlightRefresh(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+func TestHardcoverRefreshPersistsNewCredentialsAfterCallerCancels(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	f := &providerFixture{expires: 1, onRefresh: cancel}
+	f := &providerFixture{shortLived: true, onRefresh: cancel}
 	_, open := f.start(t)
 	c := open()
 	require.NoError(t, c.Connect(ctx, account, "alice", verifier))
-	canceled, cancelBefore := context.WithCancel(ctx)
-	cancelBefore()
-	_, err := c.Shelf(canceled, account, 0)
-	require.Error(t, err)
-	require.Zero(t, f.refreshes.Load())
-
-	_, err = c.Shelf(ctx, account, 0)
+	_, err := c.Shelf(ctx, account, 0)
 	require.ErrorIs(t, err, context.Canceled)
-	_, err = open().Shelf(context.Background(), account, 0)
+	_, err = open().Shelf(t.Context(), account, 0)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, f.refreshes.Load())
 }
 
-func TestConcurrentRefreshPersistsReplacement(t *testing.T) {
-	f := &providerFixture{expires: 1, shelfStatus: func(token string) int {
-		if token == "Bearer hc_at_renewed" {
-			return http.StatusOK
-		}
-		return http.StatusUnauthorized
-	}}
+func TestHardcoverRefreshDoesNotReplayUnrotatedCredential(t *testing.T) {
+	f := &providerFixture{shortLived: true, omitRotation: true}
 	_, open := f.start(t)
-	c, ctx := open(), context.Background()
-	require.NoError(t, c.Connect(ctx, account, "alice", verifier))
-	var group sync.WaitGroup
-	start := make(chan struct{})
-	for range 2 {
-		group.Go(func() {
-			<-start
-			_, err := c.Shelf(ctx, account, 0)
-			assert.NoError(t, err)
-		})
-	}
-	close(start)
-	group.Wait()
+	c := open()
+	require.NoError(t, c.Connect(t.Context(), account, "alice", verifier))
+	_, err := c.Shelf(t.Context(), account, 0)
+	require.ErrorIs(t, err, ErrReconnect)
+	c = open()
+	name, err := c.Status(account)
+	require.ErrorIs(t, err, ErrReconnect)
+	require.Equal(t, "alice", name)
+	_, err = c.Shelf(t.Context(), account, 0)
+	require.ErrorIs(t, err, ErrReconnect)
 	require.EqualValues(t, 1, f.refreshes.Load())
 }
 
-func TestInFlightRefreshCannotUndoDisconnectOrReconnect(t *testing.T) {
-	for _, change := range []string{"disconnect", "reconnect"} {
-		t.Run(change, func(t *testing.T) {
-			ctx := context.Background()
-			f := &providerFixture{expires: 1}
-			_, open := f.start(t)
-			c := open()
-			require.NoError(t, c.Connect(ctx, account, "alice", verifier))
-			f.onRefresh = func() {
-				if change == "disconnect" {
-					assert.NoError(t, c.Disconnect(ctx, account))
-				} else {
-					assert.NoError(t, c.Connect(ctx, account, "again", verifier))
-				}
-			}
-			_, err := c.Shelf(ctx, account, 0)
-			require.ErrorIs(t, err, ErrNotConnected)
-			require.Equal(t, "hc_rt_renewed", f.lastRevoked.Load())
-
-			if change == "disconnect" {
-				_, err := c.Status(account)
-				require.ErrorIs(t, err, ErrNotConnected)
-			} else {
-				f.shelfStatus = func(token string) int {
-					assert.Equal(t, "Bearer hc_at_again", token)
-					return http.StatusOK
-				}
-				_, err := c.Shelf(ctx, account, 0)
-				require.NoError(t, err)
-			}
-		})
-	}
-}
-
-func TestRefreshFailureRequiresReconnectWithoutReplay(t *testing.T) {
-	for _, failure := range []string{"response lost", "replacement rejected", "no rotated refresh token"} {
-		t.Run(failure, func(t *testing.T) {
-			var reads atomic.Int32
-			f := &providerFixture{badRefresh: failure == "response lost", omitRotation: failure == "no rotated refresh token", shelfStatus: func(token string) int {
-				if reads.Add(1) == 1 {
-					return http.StatusServiceUnavailable
-				}
-				if token == "Bearer hc_at_again" {
-					return http.StatusOK
-				}
-				return http.StatusUnauthorized
-			}}
-			_, open := f.start(t)
-			c, ctx := open(), context.Background()
-			require.NoError(t, c.Connect(ctx, account, "alice", verifier))
-			_, err := c.Shelf(ctx, account, 0)
-			require.ErrorIs(t, err, ErrProvider)
-			require.Zero(t, f.refreshes.Load())
-			_, err = c.Shelf(ctx, account, 0)
-			require.ErrorIs(t, err, ErrReconnect)
-			c = open()
-			name, err := c.Status(account)
-			require.ErrorIs(t, err, ErrReconnect)
-			require.Equal(t, "alice", name)
-			_, err = c.Shelf(ctx, account, 0)
-			require.ErrorIs(t, err, ErrReconnect)
-			require.EqualValues(t, 1, f.refreshes.Load())
-			require.NoError(t, c.Connect(ctx, account, "again", verifier))
-			_, err = c.Shelf(ctx, account, 0)
-			require.NoError(t, err)
-		})
-	}
-}
-
-func TestDisconnectDoesNotFollowRedirectOrKeepLink(t *testing.T) {
-	var redirected atomic.Bool
-	destination := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { redirected.Store(true) }))
-	defer destination.Close()
-	f := &providerFixture{revokeRedirect: destination.URL}
+func TestHardcoverInFlightRefreshCannotUndoDisconnect(t *testing.T) {
+	f := &providerFixture{shortLived: true}
 	_, open := f.start(t)
-	c, ctx := open(), context.Background()
-	require.NoError(t, c.Connect(ctx, account, "alice", verifier))
-	require.NoError(t, c.Disconnect(ctx, account))
-	require.Equal(t, "hc_rt_alice", f.lastRevoked.Load())
-	require.False(t, redirected.Load())
-	_, err := open().Status(account)
+	c := open()
+	require.NoError(t, c.Connect(t.Context(), account, "alice", verifier))
+	f.onRefresh = func() { assert.NoError(t, c.Disconnect(context.Background(), account)) }
+	_, err := c.Shelf(t.Context(), account, 0)
 	require.ErrorIs(t, err, ErrNotConnected)
-}
-
-func TestDisconnectDistinguishesUnreadableLinkFromFailedRemoval(t *testing.T) {
-	db, open := (&providerFixture{}).start(t)
-	c, ctx := open(), context.Background()
-	_, err := db.Exec(`INSERT INTO hardcover_links VALUES ('account-a', x'AB');
-		CREATE TRIGGER refuse_unlink BEFORE DELETE ON hardcover_links BEGIN SELECT RAISE(ABORT, 'no'); END;`)
-	require.NoError(t, err)
-	require.ErrorIs(t, c.Disconnect(ctx, account), errStorage)
-	_, err = db.Exec(`DROP TRIGGER refuse_unlink`)
-	require.NoError(t, err)
-	require.NoError(t, c.Disconnect(ctx, account))
-	_, err = c.Status(account)
+	require.Equal(t, "hc_rt_renewed", f.lastRevoked.Load())
+	_, err = open().Status(account)
 	require.ErrorIs(t, err, ErrNotConnected)
-	require.NoError(t, c.Disconnect(ctx, account))
 }

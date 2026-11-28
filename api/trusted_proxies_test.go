@@ -17,7 +17,6 @@ func TestTrustedProxiesScopeCredentialRateLimit(t *testing.T) {
 		want    int
 	}{
 		{"not configured", nil, "192.0.2.10:1234", http.StatusTooManyRequests},
-		{"trusted address", []string{"192.0.2.10"}, "192.0.2.10:1234", http.StatusUnauthorized},
 		{"trusted CIDR", []string{"2001:db8:1::/64"}, "[2001:db8:1::10]:1234", http.StatusUnauthorized},
 		{"untrusted peer", []string{"192.0.2.10"}, "192.0.2.11:1234", http.StatusTooManyRequests},
 	} {

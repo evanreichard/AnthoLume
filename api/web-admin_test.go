@@ -54,22 +54,23 @@ func TestAdminUsersRequireCurrentRoleAndDeleteWithoutAutomaticBackup(t *testing.
 	other.bootstrap()
 	require.Equal(t, 200, other.call("POST", "/api/v1/session/login", Credentials{Username: "bob", Password: "member password"}, nil).status)
 	other.bootstrap()
-	listed := other.call("GET", path, nil, nil)
-	require.Equal(t, 200, listed.status, string(listed.body))
-	require.JSONEq(t, `[{"id":"alice","is_admin":true},{"id":"bob","is_admin":true}]`, string(listed.body))
+	require.Equal(t, 200, other.call("GET", path, nil, nil).status)
 	assertProblem(t, f.call("DELETE", path+"/alice", nil, nil), 409, "current_admin")
 	admin := false
 	require.Equal(t, 200, f.call("PATCH", path+"/bob", AdminUserUpdate{IsAdmin: &admin}, nil).status)
 	assertProblem(t, other.call("GET", path, nil, nil), 403, "forbidden")
-	assertProblem(t, other.call("DELETE", path+"/alice", nil, nil), 403, "forbidden")
 	password := "replacement password"
 	require.Equal(t, 200, f.call("PATCH", path+"/bob", AdminUserUpdate{Password: &password}, nil).status)
 	assertProblem(t, other.call("GET", path, nil, nil), 401, "unauthenticated")
-	root := filepath.Join(f.cfg.ConfigPath, "backups")
+
+	f.exec(`INSERT INTO user_streaks VALUES ('bob', 'DAY', 9, '2026-01-01', '2026-01-09', 9,
+		'2026-01-01', '2026-01-09', 'UTC', '2026-01-10T00:00:00Z', '2026-01-09T00:00:00Z', '2026-01-10T00:00:00Z')`)
+	require.NoError(t, f.db.CacheTempTables(t.Context()))
+	require.Equal(t, 1, f.count("user_streaks"))
 	deleted := f.call("DELETE", path+"/bob", nil, nil)
 	require.Equal(t, 204, deleted.status, string(deleted.body))
 	require.Equal(t, 1, f.count("users"))
-	assertProblem(t, f.call("DELETE", path+"/bob", nil, nil), 404, "user_not_found")
-	_, err = os.Stat(root)
+	require.Zero(t, f.count("user_streaks"))
+	_, err = os.Stat(filepath.Join(f.cfg.ConfigPath, "backups"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 }

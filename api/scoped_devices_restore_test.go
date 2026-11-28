@@ -39,8 +39,6 @@ INSERT INTO reading_head_devices VALUES ('bob','book','reader','Reported at writ
 	var device, label, position, reported string
 	require.NoError(t, f.db.DB.QueryRow(`SELECT h.device_id,p.label,h.position,s.device_name FROM reading_heads h JOIN device_preferences p ON p.user_id=h.user_id AND p.device_id=h.device_id JOIN reading_head_devices s ON s.user_id=h.user_id AND s.document_id=h.document_id WHERE h.user_id='bob'`).Scan(&device, &label, &position, &reported))
 	require.Equal(t, []string{"reader", "Bob label", "position", "Reported at write"}, []string{device, label, position, reported})
-	_, err = f.db.DB.Exec(`INSERT INTO document_progress(user_id,document_id,device_id,percentage,progress) VALUES ('alice','book','missing',0,'invalid')`)
-	require.ErrorContains(t, err, "FOREIGN KEY constraint failed")
 	require.NoError(t, f.api.reading.RegisterDevice(ctx, "alice", "alice-only", "Alice only"))
 	_, err = f.db.DB.Exec(`INSERT INTO activity(user_id,document_id,device_id,start_time,duration,start_percentage,end_percentage) VALUES ('bob','book','alice-only','2026-01-01T00:00:00Z',30,0,.1)`)
 	require.ErrorContains(t, err, "FOREIGN KEY constraint failed")

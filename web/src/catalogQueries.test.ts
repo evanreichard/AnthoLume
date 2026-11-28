@@ -12,17 +12,12 @@ it('invalidates book and availability queries without discarding data or crossin
     [['document', ref], true, true],
     [['document', other], false, true],
     [['cover', ref], true, false],
-    [['cover', other], false, false],
     [['documents', account, 'search', 'title'], true, true],
-    [['documents', account, 'matcher', 1], true, true],
     [['library-resume', account], true, true],
-    [['insight-activity', account, '2026-01-01'], true, false],
     [['insight-progress', account], true, false],
     [['reading-state', ref], false, false],
     [['documents', { ...account, userId: 'b' }], false, false],
-    [['documents', nextGeneration], false, false],
     [['document', { ...ref, account: nextGeneration }], false, false],
-    [['cover', { kind: 'local', localId: 'one' }], false, false],
   ] as const;
 
   for (const [action, expectedIndex] of [

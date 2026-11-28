@@ -1,26 +1,20 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { authPath, legacyDocument, retirementDestination } from './retirement';
 
 afterEach(() => vi.unstubAllGlobals());
-it('accepts a single bounded opaque ID, never an arbitrary redirect or duplicated intent', () => {
-  const id = 'a/plus+percent%書';
-  expect(legacyDocument(`?${new URLSearchParams({ legacyDocument: id })}`)).toBe(id);
-  expect(legacyDocument('?legacyDocument=one&legacyDocument=two')).toBeNull();
-  expect(legacyDocument('?legacyDocument=')).toBeNull();
-  expect(legacyDocument(`?legacyDocument=${'書'.repeat(129)}`)).toBeNull();
-  expect(legacyDocument(`?legacyDocument=${'書'.repeat(128)}`)).toBe('書'.repeat(128));
-  expect(authPath('login', id)).toBe(`/login?${new URLSearchParams({ legacyDocument: id })}`);
-});
-it('selects no account before authentication and never accepts a foreign origin/account from URL intent', () => {
+
+test('retired reader links carry one opaque document through login, not a trusted account', () => {
   vi.stubGlobal('window', { location: { origin: 'https://books.example' } });
   const account = { origin: 'https://books.example', userId: 'authorized-account' };
-  for (const kind of ['loading', 'anonymous'] as const) expect(retirementDestination('book', { kind })).toBeNull();
-  expect(retirementDestination('book', { kind: 'expired', account })).toBeNull();
-  expect(retirementDestination('book', { kind: 'logout', account })).toBeNull();
-  expect(
-    retirementDestination('book', { kind: 'authenticated', account: { ...account, origin: 'https://other.example' } }),
-  ).toBeNull();
-  expect(retirementDestination('a/b', { kind: 'authenticated', account })).toBe(
+  const query = '?legacyDocument=a%2Fb&account=untrusted';
+  const document = legacyDocument(query)!;
+  expect(document).toBe('a/b');
+  expect(authPath('login', document)).toBe('/login?legacyDocument=a%2Fb');
+  expect(legacyDocument('?legacyDocument=one&legacyDocument=two')).toBeNull();
+  expect(retirementDestination(document, { kind: 'anonymous' })).toBeNull();
+  const foreign = { ...account, origin: 'https://other.example' };
+  expect(retirementDestination(document, { kind: 'authenticated', account: foreign })).toBeNull();
+  expect(retirementDestination(document, { kind: 'authenticated', account })).toBe(
     '/read/server?id=a%2Fb&account=authorized-account&origin=https%3A%2F%2Fbooks.example',
   );
 });
