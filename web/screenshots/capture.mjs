@@ -80,7 +80,11 @@ try {
   await expect(reader.getByRole('button', { name: 'Contents', exact: true })).toBeVisible();
   await capture('reader');
 
-  await openReleasePicker(page, origin, docs.find((doc) => doc.title === 'The Time Machine'));
+  await openReleasePicker(
+    page,
+    origin,
+    docs.find((doc) => doc.title === 'The Time Machine'),
+  );
   await capture('request');
 
   await mkdir('screenshots/mobile', { recursive: true });
