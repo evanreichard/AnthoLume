@@ -24,10 +24,16 @@ try {
   await page.clock.setFixedTime(now);
   const { docs, addReadingHistory } = await seedLibrary(page.request, origin, randomUUID());
   const names = [];
-  async function capture(name) {
-    await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: join(temp, name + '.png'), animations: 'disabled' });
-    names.push(name);
+  async function capture(name, prepare) {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator('html')).toHaveCSS('color-scheme', colorScheme);
+      await prepare?.(colorScheme);
+      await page.evaluate(() => document.fonts.ready);
+      const filename = `${name}${colorScheme === 'dark' ? '-dark' : ''}.png`;
+      await page.screenshot({ path: join(temp, filename), animations: 'disabled' });
+      names.push(filename);
+    }
   }
   async function library() {
     await page.goto(origin + '/library?sort=title');
@@ -78,7 +84,20 @@ try {
   await chapter.evaluate((el) => el.ownerDocument.fonts.ready);
   await page.keyboard.press('c');
   await expect(reader.getByRole('button', { name: 'Contents', exact: true })).toBeVisible();
-  await capture('reader');
+  await capture('reader', async (colorScheme) => {
+    await reader.getByRole('button', { name: 'Reading Progress and Appearance', exact: true }).click();
+    const theme = reader.getByRole('button', { name: colorScheme === 'dark' ? /Slate$/ : /Paper$/ });
+    if ((await theme.getAttribute('aria-pressed')) !== 'true') await theme.click();
+    await expect(reader.frameLocator('iframe').locator('body')).toHaveCSS(
+      'background-color',
+      colorScheme === 'dark' ? 'rgb(53, 56, 61)' : 'rgb(243, 234, 213)',
+    );
+    await expect(reader).toHaveAttribute('data-reader-state', 'ready');
+    await reader.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(chapter).toBeInViewport();
+    await chapter.evaluate((el) => el.ownerDocument.fonts.ready);
+    await expect(reader.getByRole('button', { name: 'Contents', exact: true })).toBeVisible();
+  });
 
   await openReleasePicker(
     page,
@@ -88,7 +107,7 @@ try {
   await capture('request');
 
   await mkdir('screenshots/mobile', { recursive: true });
-  for (const name of names) await copyFile(join(temp, name + '.png'), `screenshots/mobile/${name}.png`);
+  for (const name of names) await copyFile(join(temp, name), `screenshots/mobile/${name}`);
 } finally {
   await browser.close();
 }

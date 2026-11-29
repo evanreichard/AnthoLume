@@ -1,10 +1,10 @@
-<p align="center"><img src="banner.png" alt="AnthoLume"></p>
+<p align="center"><a href="banner.png"><picture><source media="(prefers-color-scheme: dark)" srcset="https://gitea.va.reichard.io/evan/AnthoLume/media/branch/master/banner-dark.png"><img src="banner.png" alt="AnthoLume"></picture></a></p>
 
 <p align="center">
-    <a href="screenshots/mobile/home.png"><img src="screenshots/mobile/home.png" width="24%" alt="Resume Alice’s Adventures in Wonderland from the Library"></a>
-    <a href="screenshots/mobile/overview.png"><img src="screenshots/mobile/overview.png" width="24%" alt="Insights overview with daily reading time, streaks, and rankings"></a>
-    <a href="screenshots/mobile/book.png"><img src="screenshots/mobile/book.png" width="24%" alt="Alice’s Adventures in Wonderland: book details, reading progress, and synopsis"></a>
-    <a href="screenshots/mobile/reader.png"><img src="screenshots/mobile/reader.png" width="24%" alt="Read a chapter on a phone"></a>
+    <a href="screenshots/mobile/home.png"><picture><source media="(prefers-color-scheme: dark)" srcset="https://gitea.va.reichard.io/evan/AnthoLume/media/branch/master/screenshots/mobile/home-dark.png"><img src="screenshots/mobile/home.png" width="24%" alt="Resume Alice’s Adventures in Wonderland from the Library"></picture></a>
+    <a href="screenshots/mobile/overview.png"><picture><source media="(prefers-color-scheme: dark)" srcset="https://gitea.va.reichard.io/evan/AnthoLume/media/branch/master/screenshots/mobile/overview-dark.png"><img src="screenshots/mobile/overview.png" width="24%" alt="Insights overview with daily reading time, streaks, and rankings"></picture></a>
+    <a href="screenshots/mobile/book.png"><picture><source media="(prefers-color-scheme: dark)" srcset="https://gitea.va.reichard.io/evan/AnthoLume/media/branch/master/screenshots/mobile/book-dark.png"><img src="screenshots/mobile/book.png" width="24%" alt="Alice’s Adventures in Wonderland: book details, reading progress, and synopsis"></picture></a>
+    <a href="screenshots/mobile/reader.png"><picture><source media="(prefers-color-scheme: dark)" srcset="https://gitea.va.reichard.io/evan/AnthoLume/media/branch/master/screenshots/mobile/reader-dark.png"><img src="screenshots/mobile/reader.png" width="24%" alt="Read a chapter on a phone"></picture></a>
 </p>
 
 <p align="center">

@@ -6,6 +6,7 @@ icons=assets/icons
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 rsvg-convert banner.svg -o banner.png
+rsvg-convert banner-dark.svg -o banner-dark.png
 rsvg-convert -w 1024 -h 1024 "$icons/mark.svg" -o "$tmp/mark.png"
 
 tile() {

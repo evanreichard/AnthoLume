@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 300" width="1600" height="300">
+  <title>AnthoLume</title>
+  <rect width="1600" height="300" fill="#1b211f"/>
+  <g transform="translate(412 50) scale(.78125)">
+    <path fill="#e6af9a" d="M68 98a60 60 0 0 1 120 0c-33 12-44 31-60 31S101 110 68 98Z"/>
+    <path fill="#edece2" d="M18 103c50-1 103 31 110 85 7-54 60-87 110-87-6 15-6 39-5 79-37-15-77-3-99 27-3 5-9 5-12 0-22-30-62-42-99-27 1-41 1-61-5-77Z"/>
+  </g>
+  <text x="642" y="190" fill="#edece2" font-family="Liberation Serif, Georgia, serif" font-size="116">Antho<tspan font-style="italic">Lume</tspan></text>
+</svg>

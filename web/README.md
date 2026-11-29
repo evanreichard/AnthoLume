@@ -41,14 +41,16 @@ From the repository root, browser smoke test reports, logs, and screenshots are 
 
 ## Brand assets
 
-The app mark is `assets/icons/mark.svg`; `banner.svg` pairs the same mark with the wordmark. From the repository root, run `tools/render-brand.sh` with librsvg (`rsvg-convert`), ImageMagick 7, and Liberation Serif installed to rebuild the README banner, favicon, and home-screen icons. The maskable icon has extra padding for launcher crops.
+The app mark is `assets/icons/mark.svg`; `banner.svg` and `banner-dark.svg` pair the mark with the wordmark in each theme. From the repository root, run `tools/render-brand.sh` with librsvg (`rsvg-convert`), ImageMagick 7, and Liberation Serif installed to rebuild both README banners, the favicon, and home-screen icons. The maskable icon has extra padding for launcher crops.
 
 ## README screenshots
 
 From the repository root, run `make screenshots` with Go, Node/npm, and curl installed. It builds the app and uses Playwright Chromium; set `CHROMIUM_PATH` to use a system Chromium instead. If Linux browser dependencies are missing, run `web/node_modules/.bin/playwright install --with-deps --only-shell chromium`.
 
-The command starts a private server on a free loopback port with temporary SQLite and library directories. It uses the same [Project Gutenberg](https://www.gutenberg.org/) books, covers, and reading fixtures as `make dev`, and writes eight PNGs to `screenshots/mobile/` after all views pass their readiness checks. It never needs a running instance or access to your library.
+The command starts a private server on a free loopback port with temporary SQLite and library directories. It uses the same [Project Gutenberg](https://www.gutenberg.org/) books, covers, and reading fixtures as `make dev`, and writes sixteen PNGs to `screenshots/mobile/` after all views pass their readiness checks. It never needs a running instance or access to your library.
 
-The gallery uses a 390 × 844 viewport at 2×, light mode, and UTC. Each run seeds the past month relative to capture time, with a 30–60 second activity record per page turn and a saved position after each session. The README shows the populated Library, Insights overview, book details with synopsis, and resumed reader. The capture also saves the cover grid before reading history is added, the activity log, saved progress, and the Request release picker. The Request view uses fixture Shelfmark listings and a seeded cover, so no Shelfmark credentials or downloads are needed.
+The gallery uses a 390 × 844 viewport at 2× and UTC, capturing each view in light mode (`name.png`) and dark mode (`name-dark.png`). The reader uses Paper and Slate respectively. Each run seeds the past month relative to capture time, with a 30–60 second activity record per page turn and a saved position after each session. The README shows the populated Library, Insights overview, book details with synopsis, and resumed reader. The capture also saves the cover grid before reading history is added, the activity log, saved progress, and the Request release picker. The Request view uses fixture Shelfmark listings and a seeded cover, so no Shelfmark credentials or downloads are needed.
+
+The README selects images with `<picture>` and `prefers-color-scheme`. Keep links outside `<picture>` and use absolute Gitea media URLs for dark `srcset` values: Gitea rewrites relative `img src` paths but leaves `srcset` unchanged.
 
 [books.mjs](demo-data/books.mjs) lists the Gutenberg IDs and SHA-256 pins. Downloads are cached under `build/screenshot-books/` and verified on every run. If Gutenberg rebuilds an EPUB, review its text, cover, and [reading positions](demo-data/history.mjs) before updating its pin. Keep the cache for repeat captures without contacting Gutenberg.
