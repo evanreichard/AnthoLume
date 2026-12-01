@@ -567,11 +567,18 @@ const ref46 = function validate(data) {
   if (!("id" in data && hasOwn(data, "id"))) return false
   if (!("title" in data && hasOwn(data, "title"))) return false
   if (!("author" in data && hasOwn(data, "author"))) return false
+  if (!("library_document_ids" in data && hasOwn(data, "library_document_ids"))) return false
   if (!(typeof data.id === "string")) return false
   if (!(typeof data.title === "string")) return false
   if (!(typeof data.author === "string")) return false
+  if (!Array.isArray(data.library_document_ids)) return false
+  for (let v = 0; v < data.library_document_ids.length; v++) {
+    if (v in data.library_document_ids && hasOwn(data.library_document_ids, v)) {
+      if (!ref15(data.library_document_ids[v])) return false
+    }
+  }
   for (const key18 of Object.keys(data)) {
-    if (key18 !== "id" && key18 !== "title" && key18 !== "author") return false
+    if (key18 !== "id" && key18 !== "title" && key18 !== "author" && key18 !== "library_document_ids") return false
   }
   return true
 };
@@ -672,9 +679,9 @@ const ref50 = function validate(data) {
   }
   if ("matches" in data && hasOwn(data, "matches")) {
     if (!Array.isArray(data.matches)) return false
-    for (let x = 0; x < data.matches.length; x++) {
-      if (x in data.matches && hasOwn(data.matches, x)) {
-        if (!ref52(data.matches[x])) return false
+    for (let y = 0; y < data.matches.length; y++) {
+      if (y in data.matches && hasOwn(data.matches, y)) {
+        if (!ref52(data.matches[y])) return false
       }
     }
   }
@@ -710,9 +717,9 @@ const ref49 = function validate(data) {
   if (!("page_size" in data && hasOwn(data, "page_size"))) return false
   if (!("next_page" in data && hasOwn(data, "next_page"))) return false
   if (!Array.isArray(data.items)) return false
-  for (let v = 0; v < data.items.length; v++) {
-    if (v in data.items && hasOwn(data.items, v)) {
-      if (!ref50(data.items[v])) return false
+  for (let x = 0; x < data.items.length; x++) {
+    if (x in data.items && hasOwn(data.items, x)) {
+      if (!ref50(data.items[x])) return false
     }
   }
   if (!Number.isInteger(data.total)) return false
@@ -818,9 +825,9 @@ const ref61 = function validate(data) {
   if (!("changed_fields" in data && hasOwn(data, "changed_fields"))) return false
   if (!Array.isArray(data.changed_fields)) return false
   if (data.changed_fields.length > 6) return false
-  for (let y = 0; y < data.changed_fields.length; y++) {
-    if (y in data.changed_fields && hasOwn(data.changed_fields, y)) {
-      if (!ref62(data.changed_fields[y])) return false
+  for (let z = 0; z < data.changed_fields.length; z++) {
+    if (z in data.changed_fields && hasOwn(data.changed_fields, z)) {
+      if (!ref62(data.changed_fields[z])) return false
     }
   }
   if (!unique(data.changed_fields)) return false
@@ -877,9 +884,9 @@ const ref69 = function validate(data) {
   if (!("releases" in data && hasOwn(data, "releases"))) return false
   if (!("partial" in data && hasOwn(data, "partial"))) return false
   if (!Array.isArray(data.releases)) return false
-  for (let z = 0; z < data.releases.length; z++) {
-    if (z in data.releases && hasOwn(data.releases, z)) {
-      if (!ref4(data.releases[z])) return false
+  for (let ii = 0; ii < data.releases.length; ii++) {
+    if (ii in data.releases && hasOwn(data.releases, ii)) {
+      if (!ref4(data.releases[ii])) return false
     }
   }
   if (!(typeof data.partial === "boolean")) return false
@@ -1093,9 +1100,9 @@ const ref91 = function validate(data) {
   if (!Array.isArray(data.days)) return false
   if (data.days.length > 30) return false
   if (data.days.length < 30) return false
-  for (let ii = 0; ii < data.days.length; ii++) {
-    if (ii in data.days && hasOwn(data.days, ii)) {
-      if (!ref92(data.days[ii])) return false
+  for (let jj = 0; jj < data.days.length; jj++) {
+    if (jj in data.days && hasOwn(data.days, jj)) {
+      if (!ref92(data.days[jj])) return false
     }
   }
   if (!Number.isInteger(data.seconds_read)) return false
@@ -1173,9 +1180,9 @@ const ref95 = function validate(data) {
   if (!("timezone" in data && hasOwn(data, "timezone"))) return false
   if (!Array.isArray(data.items)) return false
   if (data.items.length > 20) return false
-  for (let jj = 0; jj < data.items.length; jj++) {
-    if (jj in data.items && hasOwn(data.items, jj)) {
-      if (!ref96(data.items[jj])) return false
+  for (let kk = 0; kk < data.items.length; kk++) {
+    if (kk in data.items && hasOwn(data.items, kk)) {
+      if (!ref96(data.items[kk])) return false
     }
   }
   if (!(typeof data.has_more === "boolean")) return false
@@ -1231,9 +1238,9 @@ const ref101 = function validate(data) {
   if (!("timezone" in data && hasOwn(data, "timezone"))) return false
   if (!Array.isArray(data.items)) return false
   if (data.items.length > 20) return false
-  for (let kk = 0; kk < data.items.length; kk++) {
-    if (kk in data.items && hasOwn(data.items, kk)) {
-      if (!ref102(data.items[kk])) return false
+  for (let ll = 0; ll < data.items.length; ll++) {
+    if (ll in data.items && hasOwn(data.items, ll)) {
+      if (!ref102(data.items[ll])) return false
     }
   }
   if (!(typeof data.has_more === "boolean")) return false
@@ -1277,9 +1284,9 @@ const ref105 = function validate(data) {
   if (!format0(data.as_of)) return false
   if (!Array.isArray(data.items)) return false
   if (data.items.length > 20) return false
-  for (let ll = 0; ll < data.items.length; ll++) {
-    if (ll in data.items && hasOwn(data.items, ll)) {
-      if (!ref106(data.items[ll])) return false
+  for (let mm = 0; mm < data.items.length; mm++) {
+    if (mm in data.items && hasOwn(data.items, mm)) {
+      if (!ref106(data.items[mm])) return false
     }
   }
   for (const key40 of Object.keys(data)) {
@@ -1374,9 +1381,9 @@ const ref115 = function validate(data) {
   if (!("entries" in data && hasOwn(data, "entries"))) return false
   if (!Array.isArray(data.entries)) return false
   if (data.entries.length > 15) return false
-  for (let mm = 0; mm < data.entries.length; mm++) {
-    if (mm in data.entries && hasOwn(data.entries, mm)) {
-      if (!ref116(data.entries[mm])) return false
+  for (let nn = 0; nn < data.entries.length; nn++) {
+    if (nn in data.entries && hasOwn(data.entries, nn)) {
+      if (!ref116(data.entries[nn])) return false
     }
   }
   if ("next_cursor" in data && hasOwn(data, "next_cursor")) {
@@ -1450,9 +1457,9 @@ const ref125 = function validate(data) {
   if (!(typeof data.path === "string")) return false
   if (!(typeof data.parent === "string")) return false
   if (!Array.isArray(data.entries)) return false
-  for (let nn = 0; nn < data.entries.length; nn++) {
-    if (nn in data.entries && hasOwn(data.entries, nn)) {
-      if (!(typeof data.entries[nn] === "string")) return false
+  for (let oo = 0; oo < data.entries.length; oo++) {
+    if (oo in data.entries && hasOwn(data.entries, oo)) {
+      if (!(typeof data.entries[oo] === "string")) return false
     }
   }
   for (const key46 of Object.keys(data)) {

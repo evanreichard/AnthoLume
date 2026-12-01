@@ -32,7 +32,7 @@ type DialogProps = {
   dismissDisabled?: boolean;
   size?: 'default' | 'wide';
   layout?: 'content' | 'scroll-body';
-  scrollHeight?: 'default' | 'tall';
+  scrollHeight?: 'default' | 'tall' | 'content';
   placement?: 'center' | 'mobile-sheet';
   toolbar?: ReactNode;
   titleLeading?: ReactNode;
@@ -84,6 +84,7 @@ export function Dialog({
       data-scroll-height={layout === 'scroll-body' ? scrollHeight : undefined}
       data-placement={placement}
       onCancel={(event) => {
+        event.stopPropagation();
         event.preventDefault();
         if (!dismissDisabled) onClose();
       }}

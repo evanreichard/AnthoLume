@@ -786,7 +786,10 @@ type EventID = string
 type HardcoverBook struct {
 	Author string `json:"author"`
 	Id     string `json:"id"`
-	Title  string `json:"title"`
+
+	// LibraryDocumentIds Nondeleted catalog document IDs with an exact hardcover_book identifier match, sorted by document ID. Empty when unmatched.
+	LibraryDocumentIds []ID   `json:"library_document_ids"`
+	Title              string `json:"title"`
 }
 
 // HardcoverConnect defines model for HardcoverConnect.

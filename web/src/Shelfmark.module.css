@@ -32,8 +32,34 @@
 .resultStatus > p {
   margin: 0;
 }
-.results button {
+.shelf {
+  display: grid;
+  gap: 14px;
+}
+.bookRows > :is(button, a) {
   grid-template-columns: minmax(0, 1fr) auto auto;
+  padding-block: 10px;
+}
+.bookRows > :is(button, a) + :is(button, a) {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.bookRows > :is(button, a):focus-visible {
+  outline-offset: -3px;
+}
+.bookRows > :disabled {
+  cursor: default;
+}
+.bookRows > :disabled > :last-child {
+  visibility: hidden;
+}
+.bookStatus {
+  display: inline-block;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .description[data-collapsed] {
   display: -webkit-box;

@@ -65,7 +65,11 @@ func (m *mockHardcover) Shelf(_ context.Context, account hardcover.Account, _ in
 	if _, err := m.Status(account); err != nil {
 		return hardcover.Shelf{}, err
 	}
-	return hardcover.Shelf{Books: []hardcover.Book{{ID: "41", Title: "Book", Author: "Author"}}, NextOffset: new(25)}, nil
+	return hardcover.Shelf{Books: []hardcover.Book{
+		{ID: "41", Title: "Book", Author: "Author"},
+		{ID: "42", Title: "Book", Author: "Author"},
+		{ID: "43", Title: "Deleted", Author: "Author"},
+	}, NextOffset: new(25)}, nil
 }
 
 func (m *mockHardcover) Disconnect(_ context.Context, account hardcover.Account) error {
@@ -154,7 +158,23 @@ func TestHardcoverOAuthBindsCallbackToOriginAndSession(t *testing.T) {
 	require.Equal(t, 1, m.exchanges)
 
 	requireHardcoverJSON(otherAccount, "GET", "", unlinkedHardcover)
-	requireHardcoverJSON(f, "GET", "/shelf", `{"books":[{"id":"41","title":"Book","author":"Author"}],"next_offset":25}`)
+	requireHardcoverJSON(f, "GET", "/shelf", `{"books":[
+		{"id":"41","title":"Book","author":"Author","library_document_ids":[]},
+		{"id":"42","title":"Book","author":"Author","library_document_ids":[]},
+		{"id":"43","title":"Deleted","author":"Author","library_document_ids":[]}
+	],"next_offset":25}`)
+	f.exec(`INSERT INTO documents(id,title,deleted) VALUES
+		('z-match','Book',0), ('a-match','Book',0), ('wrong-provider','Book',0),
+		('wrong-id','Book',0), ('deleted-match','Deleted',1)`)
+	f.exec(`INSERT INTO document_identifiers(document_id,namespace,value) VALUES
+		('z-match','hardcover_book','41'), ('a-match','hardcover_book','41'),
+		('wrong-provider','openlibrary_work','42'), ('wrong-id','hardcover_book','041'),
+		('deleted-match','hardcover_book','41'), ('deleted-match','hardcover_book','43')`)
+	requireHardcoverJSON(f, "GET", "/shelf", `{"books":[
+		{"id":"41","title":"Book","author":"Author","library_document_ids":["a-match","z-match"]},
+		{"id":"42","title":"Book","author":"Author","library_document_ids":[]},
+		{"id":"43","title":"Deleted","author":"Author","library_document_ids":[]}
+	],"next_offset":25}`)
 	pending := beginHardcover(f)
 	require.Equal(t, 204, f.call("DELETE", hardcoverPath, nil, nil).status)
 	require.Equal(t, 403, finishHardcover(f, pending, origin).status)

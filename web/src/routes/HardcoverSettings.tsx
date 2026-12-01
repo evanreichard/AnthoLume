@@ -2,12 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ActionRow, ActionRows, Button, Card, CardHeader } from '../Controls';
+import type { ShelfmarkBook } from '../api/shelfmark';
+import { bookPath } from '../library';
+import { ShelfmarkCover, ShelfmarkReleaseDialog } from '../ShelfmarkReleaseDialog';
+import { useShelfmarkSettings } from '../shelfmarkQueries';
 import { ReadingHTTPError, sameAccount, type Account } from '../reading';
 import { session } from '../session';
 import { SkeletonRows } from '../Skeleton';
 import { Dialog, ErrorNotice } from '../ui';
 import hardcoverMark from '../assets/hardcover.svg';
 import styles from '../App.module.css';
+import bookStyles from '../Shelfmark.module.css';
 
 export function HardcoverSettings({ account }: { account: Account }) {
   const [params, setParams] = useSearchParams();
@@ -169,6 +174,7 @@ export function HardcoverSettings({ account }: { account: Account }) {
         <Dialog
           title="Want to Read"
           layout="scroll-body"
+          scrollHeight="content"
           onClose={() => setDialog(null)}
           footer={
             <Button
@@ -217,6 +223,9 @@ function WantToRead({
   account: Account;
   onConnectionLost: (problem: ShelfConnectionProblem) => void;
 }) {
+  const requests = useShelfmarkSettings(account);
+  const [selected, select] = useState<ShelfmarkBook | null>(null);
+  const [copies, showCopies] = useState<{ title: string; ids: string[] } | null>(null);
   const shelf = useInfiniteQuery({
     queryKey: ['hardcover', account, 'shelf'],
     initialPageParam: 0,
@@ -239,7 +248,7 @@ function WantToRead({
     ...new Map(shelf.data?.pages.flatMap((page) => page.books.map((book) => [book.id, book] as const))).values(),
   ];
   return (
-    <div className={styles.form}>
+    <div className={bookStyles.shelf}>
       {shelf.isPending && <SkeletonRows label="Loading your Want to Read shelf…" count={2} />}
       {shelf.isError && (
         <ErrorNotice
@@ -254,14 +263,70 @@ function WantToRead({
       )}
       {shelf.data && !books.length && <p className={styles.hardcoverDescription}>Your Want to Read shelf is empty.</p>}
       {!!books.length && (
-        <ul className={styles.hardcoverShelf}>
-          {books.map((book) => (
-            <li key={book.id}>
-              <strong>{book.title}</strong>
-              {book.author && <span>{book.author}</span>}
-            </li>
-          ))}
-        </ul>
+        <ActionRows className={bookStyles.bookRows}>
+          {books.map((book) => {
+            const requestBook: ShelfmarkBook = {
+              provider: 'hardcover',
+              id: book.id,
+              title: book.title,
+              author: book.author,
+              description: '',
+              year: 0,
+              has_cover: false,
+              request_count: 0,
+            };
+            const ids = book.library_document_ids;
+            const canRequest = requests.data?.enabled && !requests.isError;
+            const status = ids.length ? 'In Library' : canRequest ? 'Request' : undefined;
+            const action =
+              ids.length === 1
+                ? { to: bookPath({ kind: 'server', account, documentId: ids[0]! }) }
+                : {
+                    disabled: !ids.length && !canRequest,
+                    onClick: () => (ids.length ? showCopies({ title: book.title, ids }) : select(requestBook)),
+                  };
+            return (
+              <ActionRow
+                key={book.id}
+                {...action}
+                leading={<ShelfmarkCover account={account} book={requestBook} />}
+                label={book.title}
+                subtitle={book.author || undefined}
+                value={status && <span className={bookStyles.bookStatus}>{status}</span>}
+                aria-label={
+                  ids.length ? `Open ${book.title} in Library` : canRequest ? `Request ${book.title}` : book.title
+                }
+              />
+            );
+          })}
+        </ActionRows>
+      )}
+      {!!books.length && (
+        <p className={styles.hardcoverDescription}>Only books linked to Hardcover are marked In Library.</p>
+      )}
+      {requests.isError && (
+        <div>
+          <ErrorNotice error="Could not check whether book requests are enabled." />
+          <Button size="slim" disabled={requests.isFetching} onClick={() => void requests.refetch()}>
+            Retry Requests Check
+          </Button>
+        </div>
+      )}
+      {copies && (
+        <Dialog title={copies.title} subtitle="Choose a Library Copy" onClose={() => showCopies(null)}>
+          <ActionRows>
+            {copies.ids.map((documentId, index) => (
+              <ActionRow
+                key={documentId}
+                label={`Library Copy ${index + 1}`}
+                to={bookPath({ kind: 'server', account, documentId })}
+              />
+            ))}
+          </ActionRows>
+        </Dialog>
+      )}
+      {selected && requests.data?.enabled && (
+        <ShelfmarkReleaseDialog account={account} book={selected} history={false} onClose={() => select(null)} />
       )}
       {(shelf.hasNextPage || (shelf.isError && !shelf.isPending)) && (
         <div className={styles.actions}>

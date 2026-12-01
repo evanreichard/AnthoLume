@@ -110,6 +110,54 @@ func (q *Queries) ListDocumentIdentifiersForPage(ctx context.Context, documentId
 	return items, nil
 }
 
+const listLibraryDocumentsForHardcoverBooks = `-- name: ListLibraryDocumentsForHardcoverBooks :many
+SELECT i.value AS hardcover_book_id, d.id AS document_id
+FROM document_identifiers AS i
+JOIN documents AS d ON d.id = i.document_id
+WHERE i.namespace = 'hardcover_book'
+    AND i.value IN (/*SLICE:book_ids*/?)
+    AND d.deleted = 0
+ORDER BY i.value, d.id
+`
+
+type ListLibraryDocumentsForHardcoverBooksRow struct {
+	HardcoverBookID string `json:"hardcover_book_id"`
+	DocumentID      string `json:"document_id"`
+}
+
+func (q *Queries) ListLibraryDocumentsForHardcoverBooks(ctx context.Context, bookIds []string) ([]ListLibraryDocumentsForHardcoverBooksRow, error) {
+	query := listLibraryDocumentsForHardcoverBooks
+	var queryParams []interface{}
+	if len(bookIds) > 0 {
+		for _, v := range bookIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:book_ids*/?", strings.Repeat(",?", len(bookIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:book_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLibraryDocumentsForHardcoverBooksRow
+	for rows.Next() {
+		var i ListLibraryDocumentsForHardcoverBooksRow
+		if err := rows.Scan(&i.HardcoverBookID, &i.DocumentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeOtherDocumentIdentifiers = `-- name: RemoveOtherDocumentIdentifiers :exec
 DELETE FROM document_identifiers
 WHERE document_id = ? AND namespace = ? AND value <> ?

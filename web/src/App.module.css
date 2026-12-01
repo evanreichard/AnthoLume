@@ -414,24 +414,8 @@
 .hardcoverDescription {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.hardcoverShelf {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.hardcoverShelf li {
-  display: grid;
-  gap: 2px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-  overflow-wrap: anywhere;
-}
-.hardcoverShelf li span {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: 0.75rem;
 }
 .inlineSync {
   margin-top: 8px;
@@ -636,6 +620,10 @@
 }
 .dialog[data-layout='scroll-body'][data-scroll-height='tall'][open] {
   height: min(640px, 76dvh);
+}
+.dialog[data-layout='scroll-body'][data-scroll-height='content'][open] {
+  height: fit-content;
+  max-height: min(640px, calc(100dvh - 32px));
 }
 .dialogBody {
   flex: 1;

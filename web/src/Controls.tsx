@@ -382,8 +382,8 @@ type ActionRowProps = RowContent &
       >)
   );
 
-export function ActionRows({ children }: { children: ReactNode }) {
-  return <div className={styles.actionRows}>{children}</div>;
+export function ActionRows({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={[styles.actionRows, className].filter(Boolean).join(' ')}>{children}</div>;
 }
 
 export function ActionRow(props: ActionRowProps) {

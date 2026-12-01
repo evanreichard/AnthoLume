@@ -916,6 +916,8 @@ export interface components {
             id: string;
             title: string;
             author: string;
+            /** @description Nondeleted catalog document IDs with an exact hardcover_book identifier match, sorted by document ID. Empty when unmatched. */
+            library_document_ids: components["schemas"]["ID"][];
         };
         HardcoverShelf: {
             books: components["schemas"]["HardcoverBook"][];

@@ -196,9 +196,27 @@ func (s *webAPI) GetHardcoverShelf(ctx context.Context, r GetHardcoverShelfReque
 	if err != nil {
 		return nil, hardcoverError(err)
 	}
+	bookIDs := make([]string, 0, len(page.Books))
+	for _, book := range page.Books {
+		bookIDs = append(bookIDs, book.ID)
+	}
+	libraryIDs := make(map[string][]ID)
+	if len(bookIDs) > 0 {
+		links, err := s.api.db.Queries.ListLibraryDocumentsForHardcoverBooks(requestContext(ctx), bookIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, link := range links {
+			libraryIDs[link.HardcoverBookID] = append(libraryIDs[link.HardcoverBookID], link.DocumentID)
+		}
+	}
 	books := make([]HardcoverBook, 0, len(page.Books))
 	for _, book := range page.Books {
-		books = append(books, HardcoverBook{Id: book.ID, Title: book.Title, Author: book.Author})
+		ids := libraryIDs[book.ID]
+		if ids == nil {
+			ids = []ID{}
+		}
+		books = append(books, HardcoverBook{Id: book.ID, Title: book.Title, Author: book.Author, LibraryDocumentIds: ids})
 	}
 	return GetHardcoverShelf200JSONResponse{Books: books, NextOffset: page.NextOffset}, nil
 }

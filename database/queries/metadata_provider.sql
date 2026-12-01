@@ -18,3 +18,12 @@ SELECT document_id, namespace, value
 FROM document_identifiers
 WHERE document_id IN (sqlc.slice('document_ids'))
 ORDER BY document_id, namespace, value;
+
+-- name: ListLibraryDocumentsForHardcoverBooks :many
+SELECT i.value AS hardcover_book_id, d.id AS document_id
+FROM document_identifiers AS i
+JOIN documents AS d ON d.id = i.document_id
+WHERE i.namespace = 'hardcover_book'
+    AND i.value IN (sqlc.slice('book_ids'))
+    AND d.deleted = 0
+ORDER BY i.value, d.id;

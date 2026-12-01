@@ -1072,11 +1072,15 @@ components:
     HardcoverBook:
       type: object
       additionalProperties: false
-      required: [id, title, author]
+      required: [id, title, author, library_document_ids]
       properties:
         id: {type: string}
         title: {type: string}
         author: {type: string}
+        library_document_ids:
+          type: array
+          description: Nondeleted catalog document IDs with an exact hardcover_book identifier match, sorted by document ID. Empty when unmatched.
+          items: {$ref: '#/components/schemas/ID'}
     HardcoverShelf:
       type: object
       additionalProperties: false
