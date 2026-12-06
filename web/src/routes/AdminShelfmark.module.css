@@ -1,0 +1,38 @@
+.sources {
+  display: grid;
+  gap: 12px;
+}
+.choices {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choices legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.choice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.choice input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ink);
+}
+.choice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.choice small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.75rem;
+}

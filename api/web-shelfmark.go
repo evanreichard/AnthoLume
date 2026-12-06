@@ -19,8 +19,15 @@ func (s *webAPI) shelfmarkSettings(ctx context.Context) (ShelfmarkSettings, erro
 	if s.api.shelfmark == nil {
 		return ShelfmarkSettings{}, nil
 	}
-	value, err := s.api.db.Queries.GetShelfmarkEnabled(ctx)
-	return ShelfmarkSettings{Configured: true, Enabled: value == "true"}, err
+	row, err := s.api.db.Queries.GetShelfmarkSettings(ctx)
+	if err != nil {
+		return ShelfmarkSettings{}, err
+	}
+	state := ShelfmarkSettings{Configured: true, Enabled: row.Enabled == "true"}
+	if err := json.Unmarshal([]byte(row.Sources), &state.Sources); err != nil {
+		return ShelfmarkSettings{}, err
+	}
+	return state, nil
 }
 
 func (s *webAPI) GetShelfmarkSettings(ctx context.Context, _ GetShelfmarkSettingsRequestObject) (GetShelfmarkSettingsResponseObject, error) {
@@ -32,22 +39,53 @@ func (s *webAPI) SetShelfmarkSettings(ctx context.Context, r SetShelfmarkSetting
 	if s.api.shelfmark == nil {
 		return nil, adminFailure(http.StatusConflict, "shelfmark_unconfigured")
 	}
-	_, err := s.api.db.Queries.UpdateSettings(requestContext(ctx), database.UpdateSettingsParams{Name: "shelfmark_enabled", Value: strconv.FormatBool(r.Body.Enabled)})
-	return SetShelfmarkSettings200JSONResponse{Configured: true, Enabled: r.Body.Enabled}, err
+	sources, err := json.Marshal(r.Body.Sources)
+	if err != nil {
+		return nil, err
+	}
+	err = s.adminTransaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		q := s.api.db.Queries.WithTx(tx)
+		if _, err := q.UpdateSettings(ctx, database.UpdateSettingsParams{Name: "shelfmark_enabled", Value: strconv.FormatBool(r.Body.Enabled)}); err != nil {
+			return err
+		}
+		_, err := q.UpdateSettings(ctx, database.UpdateSettingsParams{Name: "shelfmark_sources", Value: string(sources)})
+		return err
+	})
+	return SetShelfmarkSettings200JSONResponse{Configured: true, Enabled: r.Body.Enabled, Sources: r.Body.Sources}, err
+}
+
+func (s *webAPI) ListShelfmarkSources(ctx context.Context, _ ListShelfmarkSourcesRequestObject) (ListShelfmarkSourcesResponseObject, error) {
+	if s.api.shelfmark == nil {
+		return nil, adminFailure(http.StatusConflict, "shelfmark_unconfigured")
+	}
+	sources, err := s.api.shelfmark.Sources(requestContext(ctx))
+	if err != nil {
+		return nil, shelfmarkError(err, "")
+	}
+	out := make(ListShelfmarkSources200JSONResponse, 0, len(sources))
+	for _, source := range sources {
+		out = append(out, ShelfmarkSource{Name: source.Name, DisplayName: source.DisplayName})
+	}
+	return out, nil
+}
+
+func (s *webAPI) requireShelfmarkSettings(ctx context.Context) (ShelfmarkSettings, error) {
+	state, err := s.shelfmarkSettings(ctx)
+	if err != nil {
+		return state, err
+	}
+	if !state.Configured {
+		return state, adminFailure(http.StatusConflict, "shelfmark_unconfigured")
+	}
+	if !state.Enabled {
+		return state, adminFailure(http.StatusConflict, "shelfmark_disabled")
+	}
+	return state, nil
 }
 
 func (s *webAPI) requireShelfmark(ctx context.Context) error {
-	state, err := s.shelfmarkSettings(ctx)
-	if err != nil {
-		return err
-	}
-	if !state.Configured {
-		return adminFailure(http.StatusConflict, "shelfmark_unconfigured")
-	}
-	if !state.Enabled {
-		return adminFailure(http.StatusConflict, "shelfmark_disabled")
-	}
-	return nil
+	_, err := s.requireShelfmarkSettings(ctx)
+	return err
 }
 
 func shelfmarkError(err error, notFoundCode string) error {
@@ -178,10 +216,15 @@ func (s *webAPI) ListShelfmarkRequestedReleases(ctx context.Context, r ListShelf
 
 func (s *webAPI) ListShelfmarkReleases(ctx context.Context, r ListShelfmarkReleasesRequestObject) (ListShelfmarkReleasesResponseObject, error) {
 	ctx = requestContext(ctx)
-	if err := s.requireShelfmark(ctx); err != nil {
+	state, err := s.requireShelfmarkSettings(ctx)
+	if err != nil {
 		return nil, err
 	}
-	list, err := s.api.shelfmark.Releases(ctx, r.Params.Provider, r.Params.Id)
+	var sources []string
+	if state.Sources != nil {
+		sources = *state.Sources
+	}
+	list, err := s.api.shelfmark.Releases(ctx, r.Params.Provider, r.Params.Id, sources)
 	if err != nil {
 		return nil, shelfmarkError(err, "shelfmark_book_not_found")
 	}

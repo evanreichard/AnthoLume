@@ -1,5 +1,6 @@
 // Generated from api/openapi.yaml; do not edit.
 import type { components, operations } from './schema.gen';
+export declare function checkListShelfmarkSources200(value: unknown): value is operations['listShelfmarkSources']['responses'][200]['content']['application/json'];
 export declare function checkSearchShelfmark200(value: unknown): value is operations['searchShelfmark']['responses'][200]['content']['application/json'];
 export declare function checkListShelfmarkRequestedReleases200(value: unknown): value is operations['listShelfmarkRequestedReleases']['responses'][200]['content']['application/json'];
 export declare function checkListShelfmarkRequests200(value: unknown): value is operations['listShelfmarkRequests']['responses'][200]['content']['application/json'];
@@ -30,8 +31,9 @@ export declare function checkMetadataEditionID(value: unknown): value is compone
 export declare function checkBookMatcherConfirmation(value: unknown): value is components['schemas']['BookMatcherConfirmation'];
 export declare function checkBookMatcherChangedField(value: unknown): value is components['schemas']['BookMatcherChangedField'];
 export declare function checkShelfmarkSettings(value: unknown): value is components['schemas']['ShelfmarkSettings'];
-export declare function checkShelfmarkBook(value: unknown): value is components['schemas']['ShelfmarkBook'];
 export declare function checkShelfmarkIdentifier(value: unknown): value is components['schemas']['ShelfmarkIdentifier'];
+export declare function checkShelfmarkSource(value: unknown): value is components['schemas']['ShelfmarkSource'];
+export declare function checkShelfmarkBook(value: unknown): value is components['schemas']['ShelfmarkBook'];
 export declare function checkShelfmarkReleaseList(value: unknown): value is components['schemas']['ShelfmarkReleaseList'];
 export declare function checkShelfmarkRelease(value: unknown): value is components['schemas']['ShelfmarkRelease'];
 export declare function checkShelfmarkSelection(value: unknown): value is components['schemas']['ShelfmarkSelection'];

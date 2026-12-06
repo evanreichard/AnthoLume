@@ -184,17 +184,6 @@ func (q *Queries) FindShelfmarkReleaseRequests(ctx context.Context, releaseKeys 
 	return items, nil
 }
 
-const getShelfmarkEnabled = `-- name: GetShelfmarkEnabled :one
-SELECT CAST(COALESCE((SELECT value FROM settings WHERE name = 'shelfmark_enabled'), 'true') AS TEXT)
-`
-
-func (q *Queries) GetShelfmarkEnabled(ctx context.Context) (string, error) {
-	row := q.db.QueryRowContext(ctx, getShelfmarkEnabled)
-	var column_1 string
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const getShelfmarkRelease = `-- name: GetShelfmarkRelease :one
 SELECT release_key, source, release_title, release_author, format, size, language, indexer, provider, book_id, book_title, author, description, year, has_cover, username, requested_at, state FROM shelfmark_releases WHERE release_key = ?
 `
@@ -222,6 +211,23 @@ func (q *Queries) GetShelfmarkRelease(ctx context.Context, releaseKey string) (S
 		&i.RequestedAt,
 		&i.State,
 	)
+	return i, err
+}
+
+const getShelfmarkSettings = `-- name: GetShelfmarkSettings :one
+SELECT CAST(COALESCE((SELECT value FROM settings WHERE name = 'shelfmark_enabled'), 'true') AS TEXT) AS enabled,
+       CAST(COALESCE((SELECT value FROM settings WHERE name = 'shelfmark_sources'), 'null') AS TEXT) AS sources
+`
+
+type GetShelfmarkSettingsRow struct {
+	Enabled string `json:"enabled"`
+	Sources string `json:"sources"`
+}
+
+func (q *Queries) GetShelfmarkSettings(ctx context.Context) (GetShelfmarkSettingsRow, error) {
+	row := q.db.QueryRowContext(ctx, getShelfmarkSettings)
+	var i GetShelfmarkSettingsRow
+	err := row.Scan(&i.Enabled, &i.Sources)
 	return i, err
 }
 

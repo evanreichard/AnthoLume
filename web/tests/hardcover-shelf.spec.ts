@@ -49,7 +49,7 @@ test('Hardcover shelf links library books and requests the exact book inline wit
   );
   await page.route('**/api/v1/me/hardcover/shelf?*', (route) => route.fulfill({ json: shelf }));
   await page.route('**/api/v1/shelfmark/settings', (route) =>
-    route.fulfill({ json: { enabled: true, configured: true } }),
+    route.fulfill({ json: { enabled: true, configured: true, sources: null } }),
   );
   await page.route('**/api/v1/shelfmark/releases?*', (route) => {
     const query = new URL(route.request().url()).searchParams;
@@ -158,7 +158,7 @@ test('A long Hardcover shelf stays scrollable with library links when requests a
     }),
   );
   await page.route('**/api/v1/shelfmark/settings', (route) =>
-    route.fulfill({ json: { enabled: false, configured: false } }),
+    route.fulfill({ json: { enabled: false, configured: false, sources: null } }),
   );
   await register(page, server.origin, 'shelf-reader');
   await page.goto(`${server.origin}/settings`);

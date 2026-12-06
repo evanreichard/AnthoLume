@@ -227,6 +227,16 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ShelfmarkSettings'}
         default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/shelfmark/sources:
+    get:
+      operationId: listShelfmarkSources
+      responses:
+        '200':
+          description: Enabled ebook sources available in Shelfmark
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/ShelfmarkSource'}}
+        default: {$ref: '#/components/responses/Problem'}
   /api/v1/admin/shelfmark:
     put:
       operationId: setShelfmarkSettings
@@ -238,9 +248,15 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [enabled]
+              required: [enabled, sources]
               properties:
                 enabled: {type: boolean}
+                sources:
+                  type: array
+                  nullable: true
+                  maxItems: 64
+                  uniqueItems: true
+                  items: {$ref: '#/components/schemas/ShelfmarkIdentifier'}
       responses:
         '200':
           description: Saved Shelfmark settings
@@ -985,10 +1001,24 @@ components:
     ShelfmarkSettings:
       type: object
       additionalProperties: false
-      required: [configured, enabled]
+      required: [configured, enabled, sources]
       properties:
         configured: {type: boolean}
         enabled: {type: boolean}
+        sources:
+          description: Null searches all enabled ebook sources; an empty array searches none.
+          type: array
+          nullable: true
+          maxItems: 64
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/ShelfmarkIdentifier'}
+    ShelfmarkSource:
+      type: object
+      additionalProperties: false
+      required: [name, display_name]
+      properties:
+        name: {$ref: '#/components/schemas/ShelfmarkIdentifier'}
+        display_name: {type: string, minLength: 1}
     ShelfmarkBook:
       type: object
       additionalProperties: false

@@ -69,6 +69,11 @@ func (c *Client) OpenSelection(provider, id, key, selection string) (Book, Relea
 	if json.Unmarshal(plain, &selected) != nil {
 		return Book{}, Release{}, ErrInvalidSelection
 	}
-	selected.Release.payload = selected.Payload
+	item, ok := verifyRelease(selected.Payload)
+	if !ok {
+		return Book{}, Release{}, ErrInvalidSelection
+	}
+	selected.Release.Format = item.release.Format
+	selected.Release.payload = item.payload
 	return selected.Book, selected.Release, nil
 }

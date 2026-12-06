@@ -15,6 +15,7 @@ import {
   checkHardcoverConnect,
   checkHardcoverShelf,
   checkHardcoverStatus,
+  checkListShelfmarkSources200,
 } from './guards.gen.js';
 import {
   isShelfmarkSettings,
@@ -540,9 +541,16 @@ export function createAPI(gate: SessionGate) {
         200,
         account,
       ),
-    setShelfmarkSettings: (account: Account, enabled: boolean) =>
+    shelfmarkSources: (account: Account, signal: AbortSignal) =>
       consume(
-        (client) => client.PUT('/api/v1/admin/shelfmark', { body: { enabled }, parseAs: 'stream' }),
+        (client) => client.GET('/api/v1/admin/shelfmark/sources', { signal, parseAs: 'stream' }),
+        checkListShelfmarkSources200,
+        200,
+        account,
+      ),
+    setShelfmarkSettings: (account: Account, settings: Pick<S['ShelfmarkSettings'], 'enabled' | 'sources'>) =>
+      consume(
+        (client) => client.PUT('/api/v1/admin/shelfmark', { body: settings, parseAs: 'stream' }),
         isShelfmarkSettings,
         200,
         account,

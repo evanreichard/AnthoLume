@@ -49,15 +49,19 @@ func TestShelfmarkSharedRequestSurvivesDisconnectAndAppearsInHistory(t *testing.
 	release := sync.OnceFunc(func() { close(finish) })
 	testShelfmark(t, f, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
+		case "GET /api/release-sources":
+			fmt.Fprint(w, `[{"name":"prowlarr","display_name":"Prowlarr","enabled":true,"supported_content_types":["ebook"]}]`)
 		case "GET /api/releases":
 			q := r.URL.Query()
-			if q.Get("content_type") != "ebook" || q.Get("provider") != "hardcover" || q.Get("book_id") != "69589" {
+			if q.Get("content_type") != "ebook" || q.Get("provider") != "hardcover" || q.Get("book_id") != "69589" || q.Get("source") != "prowlarr" {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			fmt.Fprint(w, `{"book":`+shelfmarkTestBook+`,"releases":[
 				{"source":"prowlarr","source_id":"companion","title":"The Time Machine Companion","author":"H. G. Wells","format":"epub"},
-				{"source":"prowlarr","source_id":"secret-source-one","title":"The Time Machine","author":"H. G. Wells","format":"epub"}
+				{"source":"prowlarr","source_id":"secret-source-one","title":"The Time Machine","author":"H. G. Wells","format":"epub"},
+				{"source":"prowlarr","source_id":"pdf","title":"The Time Machine","author":"H. G. Wells","format":"pdf"},
+				{"source":"prowlarr","source_id":"unknown","title":"The Time Machine.epub","author":"H. G. Wells"}
 			],"errors":["another source was unavailable"]}`)
 		case "POST /api/releases/download":
 			if posts.Add(1) != 1 {
@@ -84,7 +88,7 @@ func TestShelfmarkSharedRequestSurvivesDisconnectAndAppearsInHistory(t *testing.
 	require.NoError(t, err)
 	other.client = &http.Client{Jar: jar, Timeout: f.client.Timeout}
 	other.register("sam")
-	assertProblem(t, other.call("PUT", "/api/v1/admin/shelfmark", map[string]bool{"enabled": false}, nil), 403, "forbidden")
+	assertProblem(t, other.call("PUT", "/api/v1/admin/shelfmark", map[string]any{"enabled": false, "sources": nil}, nil), 403, "forbidden")
 	listing := f.call("GET", shelfmarkReleasesPath+query, nil, nil)
 	require.Equal(t, 200, listing.status, string(listing.body))
 	require.NotContains(t, string(listing.body), "secret-source-one")
@@ -160,7 +164,65 @@ func TestShelfmarkSharedRequestSurvivesDisconnectAndAppearsInHistory(t *testing.
 	require.Equal(t, claim, decodeWeb[ShelfmarkDownloadResult](t, duplicate).Release)
 	require.EqualValues(t, 1, posts.Load())
 
-	disabled := f.call("PUT", "/api/v1/admin/shelfmark", map[string]bool{"enabled": false}, nil)
+	disabled := f.call("PUT", "/api/v1/admin/shelfmark", map[string]any{"enabled": false, "sources": nil}, nil)
 	require.Equal(t, 200, disabled.status, string(disabled.body))
 	assertProblem(t, f.call("POST", shelfmarkRequestsPath, payload, nil), 409, "shelfmark_disabled")
+}
+
+func TestShelfmarkSourceSelectionPersistsAndControlsSearches(t *testing.T) {
+	f := newWebFixture(t)
+	var searches atomic.Int32
+	testShelfmark(t, f, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/release-sources":
+			fmt.Fprint(w, `[
+				{"name":"prowlarr","display_name":"Prowlarr","enabled":true,"supported_content_types":["ebook"]},
+				{"name":"direct_download","display_name":"Direct Download","enabled":true,"supported_content_types":["ebook"]},
+				{"name":"audiobookbay","display_name":"AudiobookBay","enabled":true,"supported_content_types":["audiobook"]}
+			]`)
+		case "/api/releases":
+			searches.Add(1)
+			if r.URL.Query().Get("source") != "prowlarr" {
+				t.Error("unselected source was queried")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			fmt.Fprint(w, `{"book":`+shelfmarkTestBook+`,"releases":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	f.register("admin")
+	defaults := decodeWeb[ShelfmarkSettings](t, f.call("GET", "/api/v1/shelfmark/settings", nil, nil))
+	require.True(t, defaults.Enabled)
+	require.Nil(t, defaults.Sources)
+	discovery := f.call("GET", "/api/v1/admin/shelfmark/sources", nil, nil)
+	require.Equal(t, 200, discovery.status, string(discovery.body))
+	require.Equal(t, []ShelfmarkSource{{Name: "prowlarr", DisplayName: "Prowlarr"}, {Name: "direct_download", DisplayName: "Direct Download"}}, decodeWeb[[]ShelfmarkSource](t, discovery))
+	selected := []string{"prowlarr"}
+	saved := f.call("PUT", "/api/v1/admin/shelfmark", map[string]any{"enabled": true, "sources": selected}, nil)
+	require.Equal(t, 200, saved.status, string(saved.body))
+	require.Equal(t, &selected, decodeWeb[ShelfmarkSettings](t, saved).Sources)
+
+	f.server.Close()
+	upstream := f.api.shelfmark
+	require.NoError(t, f.db.Reload(t.Context()))
+	f.start()
+	f.api.shelfmark = upstream
+	require.Equal(t, &selected, decodeWeb[ShelfmarkSettings](t, f.call("GET", "/api/v1/shelfmark/settings", nil, nil)).Sources)
+	const query = "?provider=hardcover&id=69589"
+	list := f.call("GET", shelfmarkReleasesPath+query, nil, nil)
+	require.Equal(t, 200, list.status, string(list.body))
+	require.Empty(t, decodeWeb[ShelfmarkReleaseList](t, list).Releases)
+	require.EqualValues(t, 1, searches.Load())
+
+	none := f.call("PUT", "/api/v1/admin/shelfmark", map[string]any{"enabled": true, "sources": []string{}}, nil)
+	require.Equal(t, 200, none.status, string(none.body))
+	state := decodeWeb[ShelfmarkSettings](t, f.call("GET", "/api/v1/shelfmark/settings", nil, nil))
+	require.NotNil(t, state.Sources)
+	require.Empty(t, *state.Sources)
+	list = f.call("GET", shelfmarkReleasesPath+query, nil, nil)
+	require.Equal(t, 200, list.status, string(list.body))
+	require.Empty(t, decodeWeb[ShelfmarkReleaseList](t, list).Releases)
+	require.EqualValues(t, 1, searches.Load(), "an explicit empty selection must not fall back to all sources")
 }

@@ -196,6 +196,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/shelfmark/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listShelfmarkSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/shelfmark": {
         parameters: {
             query?: never;
@@ -854,6 +870,12 @@ export interface components {
         ShelfmarkSettings: {
             configured: boolean;
             enabled: boolean;
+            /** @description Null searches all enabled ebook sources; an empty array searches none. */
+            sources: components["schemas"]["ShelfmarkIdentifier"][] | null;
+        };
+        ShelfmarkSource: {
+            name: components["schemas"]["ShelfmarkIdentifier"];
+            display_name: string;
         };
         ShelfmarkBook: {
             provider: components["schemas"]["ShelfmarkIdentifier"];
@@ -1884,6 +1906,27 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listShelfmarkSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Enabled ebook sources available in Shelfmark */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShelfmarkSource"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     setShelfmarkSettings: {
         parameters: {
             query?: never;
@@ -1900,6 +1943,7 @@ export interface operations {
             content: {
                 "application/json": {
                     enabled: boolean;
+                    sources: components["schemas"]["ShelfmarkIdentifier"][] | null;
                 };
             };
         };

@@ -1,5 +1,6 @@
--- name: GetShelfmarkEnabled :one
-SELECT CAST(COALESCE((SELECT value FROM settings WHERE name = 'shelfmark_enabled'), 'true') AS TEXT);
+-- name: GetShelfmarkSettings :one
+SELECT CAST(COALESCE((SELECT value FROM settings WHERE name = 'shelfmark_enabled'), 'true') AS TEXT) AS enabled,
+       CAST(COALESCE((SELECT value FROM settings WHERE name = 'shelfmark_sources'), 'null') AS TEXT) AS sources;
 
 -- name: ClaimShelfmarkRelease :one
 INSERT INTO shelfmark_releases (

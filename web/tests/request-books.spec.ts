@@ -36,7 +36,7 @@ test('Request Books explains a recommendation without submitting, then queues th
   };
   const submissions: unknown[] = [];
   await page.route('**/api/v1/shelfmark/settings', (route) =>
-    route.fulfill({ json: { enabled: true, configured: true } }),
+    route.fulfill({ json: { enabled: true, configured: true, sources: null } }),
   );
   await page.route('**/api/v1/shelfmark/search?*', (route) => route.fulfill({ json: [book] }));
   await page.route('**/api/v1/shelfmark/releases?*', (route) =>

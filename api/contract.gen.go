@@ -1099,6 +1099,15 @@ type ShelfmarkSelection = string
 type ShelfmarkSettings struct {
 	Configured bool `json:"configured"`
 	Enabled    bool `json:"enabled"`
+
+	// Sources Null searches all enabled ebook sources; an empty array searches none.
+	Sources *[]ShelfmarkIdentifier `json:"sources"`
+}
+
+// ShelfmarkSource defines model for ShelfmarkSource.
+type ShelfmarkSource struct {
+	DisplayName string              `json:"display_name"`
+	Name        ShelfmarkIdentifier `json:"name"`
 }
 
 // StorageRootID defines model for StorageRootID.
@@ -1240,7 +1249,8 @@ type StageAdminRestoreParams struct {
 
 // SetShelfmarkSettingsJSONBody defines parameters for SetShelfmarkSettings.
 type SetShelfmarkSettingsJSONBody struct {
-	Enabled bool `json:"enabled"`
+	Enabled bool                   `json:"enabled"`
+	Sources *[]ShelfmarkIdentifier `json:"sources"`
 }
 
 // SetShelfmarkSettingsParams defines parameters for SetShelfmarkSettings.
@@ -1723,6 +1733,9 @@ type ServerInterface interface {
 
 	// (PUT /api/v1/admin/shelfmark)
 	SetShelfmarkSettings(c *gin.Context, params SetShelfmarkSettingsParams)
+
+	// (GET /api/v1/admin/shelfmark/sources)
+	ListShelfmarkSources(c *gin.Context)
 
 	// (GET /api/v1/admin/storage-directories)
 	BrowseAdminStorageDirectories(c *gin.Context, params BrowseAdminStorageDirectoriesParams)
@@ -2652,6 +2665,19 @@ func (siw *ServerInterfaceWrapper) SetShelfmarkSettings(c *gin.Context) {
 	}
 
 	siw.Handler.SetShelfmarkSettings(c, params)
+}
+
+// ListShelfmarkSources operation middleware
+func (siw *ServerInterfaceWrapper) ListShelfmarkSources(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListShelfmarkSources(c)
 }
 
 // BrowseAdminStorageDirectories operation middleware
@@ -5000,6 +5026,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/documents/:id/matches/:provider", wrapper.GetLinkedMetadata)
 	router.PUT(options.BaseURL+"/api/v1/documents/:id/matches/:provider", wrapper.ConfirmBookMatch)
 	router.GET(options.BaseURL+"/api/v1/shelfmark/settings", wrapper.GetShelfmarkSettings)
+	router.GET(options.BaseURL+"/api/v1/admin/shelfmark/sources", wrapper.ListShelfmarkSources)
 	router.PUT(options.BaseURL+"/api/v1/admin/shelfmark", wrapper.SetShelfmarkSettings)
 	router.GET(options.BaseURL+"/api/v1/shelfmark/search", wrapper.SearchShelfmark)
 	router.GET(options.BaseURL+"/api/v1/shelfmark/cover", wrapper.GetShelfmarkCover)
@@ -5761,6 +5788,48 @@ type SetShelfmarkSettingsdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response SetShelfmarkSettingsdefaultApplicationProblemPlusJSONResponse) VisitSetShelfmarkSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListShelfmarkSourcesRequestObject struct {
+}
+
+type ListShelfmarkSourcesResponseObject interface {
+	VisitListShelfmarkSourcesResponse(w http.ResponseWriter) error
+}
+
+type ListShelfmarkSources200JSONResponse []ShelfmarkSource
+
+func (response ListShelfmarkSources200JSONResponse) VisitListShelfmarkSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListShelfmarkSourcesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	Headers    ProblemResponseHeaders
+	StatusCode int
+}
+
+func (response ListShelfmarkSourcesdefaultApplicationProblemPlusJSONResponse) VisitListShelfmarkSourcesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -8237,6 +8306,9 @@ type StrictServerInterface interface {
 	// (PUT /api/v1/admin/shelfmark)
 	SetShelfmarkSettings(ctx context.Context, request SetShelfmarkSettingsRequestObject) (SetShelfmarkSettingsResponseObject, error)
 
+	// (GET /api/v1/admin/shelfmark/sources)
+	ListShelfmarkSources(ctx context.Context, request ListShelfmarkSourcesRequestObject) (ListShelfmarkSourcesResponseObject, error)
+
 	// (GET /api/v1/admin/storage-directories)
 	BrowseAdminStorageDirectories(ctx context.Context, request BrowseAdminStorageDirectoriesRequestObject) (BrowseAdminStorageDirectoriesResponseObject, error)
 
@@ -9011,6 +9083,30 @@ func (sh *strictHandler) SetShelfmarkSettings(ctx *gin.Context, params SetShelfm
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(SetShelfmarkSettingsResponseObject); ok {
 		if err := validResponse.VisitSetShelfmarkSettingsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListShelfmarkSources operation middleware
+func (sh *strictHandler) ListShelfmarkSources(ctx *gin.Context) {
+	var request ListShelfmarkSourcesRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListShelfmarkSources(ctx, request.(ListShelfmarkSourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListShelfmarkSources")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListShelfmarkSourcesResponseObject); ok {
+		if err := validResponse.VisitListShelfmarkSourcesResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

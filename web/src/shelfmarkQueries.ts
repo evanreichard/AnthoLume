@@ -4,7 +4,7 @@ import type { Account } from './reading';
 
 export const shelfmarkKey = (
   account: Account,
-  kind: 'settings' | 'search' | 'history' | 'cover' | 'releases' | 'release-history',
+  kind: 'settings' | 'sources' | 'search' | 'history' | 'cover' | 'releases' | 'release-history',
 ) => ['shelfmark', account, kind] as const;
 
 export function useShelfmarkSettings(account?: Account) {
